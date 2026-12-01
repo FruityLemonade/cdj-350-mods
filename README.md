@@ -3,7 +3,7 @@
 [Open the firmware patcher](https://fruitylemonade.github.io/cdj-350-mods/)
 
 Build an update from the original Pioneer CDJ-350 **v1.14** firmware. Available
-modifications, tested in the CDJ-350 emulator (physical deck validation is pending):
+modifications, all tested on a real CDJ-350:
 
 - **USB FLAC playback**: stereo 16- or 24-bit FLAC at 44.1 or 48 kHz.
 - **Quantized loops**: snap `BEAT LOOP`, `LOOP IN`, and `LOOP OUT` to the nearest beat of the rekordbox grid, with per-pass drift correction. `QUANTIZE` and `DRIFT FIX` switch on or off at the end of the `UTILITY` list (both on by default, saved).
