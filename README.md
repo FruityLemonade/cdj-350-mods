@@ -2,11 +2,18 @@
 
 [Open the firmware patcher](https://fruitylemonade.github.io/cdj-350-mods/)
 
+<p align="center">
+  <a href="docs/img/decks/cdj350-face.png"><img src="docs/img/decks/cdj350-face.png" alt="CDJ-350 virtual deck with the display and illuminated controls" width="300"></a>
+  <a href="docs/img/decks/cdj350.png"><img src="docs/img/decks/cdj350.png" alt="CDJ-350 display during track playback" width="440"></a>
+</p>
+
+CDJ-350 during USB playback in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator).
+
 Build an update from the original Pioneer CDJ-350 **v1.14** firmware. Available
 modifications, all tested on a real CDJ-350:
 
 - **USB FLAC playback**: stereo 16- or 24-bit FLAC at 44.1 or 48 kHz.
-- **Quantized loops**: snap `BEAT LOOP`, `LOOP IN`, and `LOOP OUT` to the nearest beat of the rekordbox grid, with per-pass drift correction. `QUANTIZE` and `DRIFT FIX` switch on or off at the end of the `UTILITY` list (both on by default, saved).
+- **Quantized loops**: snap loop points to the rekordbox grid and wrap on audio blocks to prevent drift. In `UTILITY`, use `QUANTIZE` to switch the mod on or off and `Q SIZE` to select 1, 1/2 or 1/4 beat. The settings are saved.
 - **INFO track details**: the INFO rotary shows `Title - Artist`, the actual BPM with two decimals and the Camelot key (such as `128.23 8A`), and `RATING ****` for rekordbox USB tracks.
 - **Played markers and track sort**: tracks played for over 20 seconds get a `*` in the USB browser, and `TRACK` lists by BPM or key (`UTILITY` > `SORT`: DEFAULT / BPM / KEY, saved).
 - **BPM up to 999**: beat grids above 180 BPM keep their real tempo instead of `180.0`, and the `BPM LOCK` master BPM goes up to 999.
@@ -38,6 +45,6 @@ mods) and the emulator project's patch and validation tools. No firmware file is
 loads Pyodide for the patch engine. The stock repacker runs directly in JavaScript.
 
 GitHub Actions refreshes the vendored tools and publishes the static site to
-GitHub Pages. Sync preserves the working FLAC port while upstream is missing it.
+GitHub Pages. [`vendor/UPSTREAM`](vendor/UPSTREAM) records the source revision used for the vendored tools. The [CDJ-350 firmware notes](https://github.com/FruityLemonade/cdj-850-emulator/blob/main/docs/cdj350.md) cover the mod behavior and test status.
 
 Derived from [CDJ-850 Mods](https://github.com/FruityLemonade/cdj-850-mods). Licensed under GPL-2.0-or-later.
