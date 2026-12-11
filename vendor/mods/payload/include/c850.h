@@ -184,7 +184,10 @@ static inline s32 c850_effective_pitch(void)
 #define C850_RING_READ_INDEX    C850_U16(0x0C7F645C)
 #define C850_RING_WRITE_INDEX   C850_U16(0x0C7F645E)
 #define C850_PCM_RING_BASE      0x0C1E8E5Cu          /* 2400 x 0x930 B stereo 16-bit BE PCM */
-#define C850_PCM_RING_SLOTS     2400u
+#define C850_PCM_RING_SLOTS     2400u                /* logical ring: indices, sector table and the IRQ7 feeder are mod 2400 */
+#define C850_PCM_RING_LAST_SLOT 2400u                /* pcm_ring_write wraps to 0 only after slot 2400 (0x961 slots) */
+#define C850_PCM_WRITE_SLOT     C850_U16(0x0CE6DB94) /* slot pcm_ring_write fills next */
+#define C850_PCM_WRITE_POS      C850_U32(0x0CE6DB90) /* frames of it already filled (0..587) */
 #define C850_PCM_SECTOR_BYTES   0x930u               /* 2352 B = 588 stereo 16-bit frames */
 #define C850_PCM_READ_PTR       C850_U32(0x0C7F6470) /* next block the IRQ7 feeder plays */
 #define C850_PCM_BLOCK_BYTES    0x150u               /* one DSPDREQ: 84 stereo samples, 1.9 ms */
@@ -200,6 +203,7 @@ int c850_loop_out_isr(int sector, u32 out, int z);
 int c850_resize_req(u32 frame, int z);
 u32 c850_read_pos(void);               /* block the read pointer names (frame * 7 + block) */
 int c850_ring_jump(u32 pos_block);     /* 1 = read pointer moved there (in the ring) */
+void c850_pcm_ring_changed(u32 slot, u32 count); /* c850_pcm.c: `count` ring slots from `slot` were refilled */
 
 /* ---- Waveform staging & ANLZ buffers (section 5, FUN_0C066402, FUN_0C0C2402) ---- */
 #define C850_WAVEFORM_SEQUENCE  C850_U8(0x0C9D1184)  /* 0x70 byte 1 sequence */
@@ -212,6 +216,8 @@ int c850_ring_jump(u32 pos_block);     /* 1 = read pointer moved there (in the r
 #define C850_LOOP_ACTIVE        C850_U8(0x0CE6D0ED)
 #define C850_CUE_OR_LOOP_EXISTS C850_U8(0x0CE6D0EC)
 #define C850_AUTO_LOOP_BEATS    C850_U8(0x0C1E1088)  /* 1/2/4/8, 0 = none */
+#define C850_LOOP_FLAG2         C850_U8(0x0CE6D0EE)
+#define C850_RELOOP_BEATS       C850_U8(0x0CE6D155)  /* beat count RELOOP restores */
 #define C850_LOOP_IN_FRAME      C850_U32(0x0C7F6498)
 #define C850_LOOP_OUT_FRAME     C850_U32(0x0C7F64B0) /* applied */
 #define C850_LOOP_OUT_REQUEST   C850_U32(0x0C7F64DC) /* from audio cmd 6 */
@@ -270,6 +276,8 @@ int c850_ring_jump(u32 pos_block);     /* 1 = read pointer moved there (in the r
 /* ---- MAIN functions (section 4b; signatures as traced) ---- */
 /* auto_beat_loop_set(beats): beats = 1/2/4/8 [emu] */
 #define c850_auto_beat_loop_set        C850_FN(0x0C0E570A, void, (int beats))
+/* RELOOP/EXIT's loop exit, also the last call of player_track_load (0x0C0D7ED6) */
+#define c850_player_loop_exit          C850_FN(0x0C0DB2E8, void, (u32, u32, u32, u32))
 /* beat_loop_out_from_bpm(beats, &bpm, tracklen): 1 = enough audio buffered */
 #define c850_beat_loop_out_from_bpm    C850_FN(0x0C0E5590, int, (int beats, int *bpm, u32 tracklen))
 /* audio_send_cmd(cmd, flag, a, b, c, d, e, src); args 5..8 go on the stack */

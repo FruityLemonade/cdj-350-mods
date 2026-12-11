@@ -68,6 +68,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', 'scripts', 'firmware'))
+sys.path.insert(0, os.path.join(HERE, '..', 'vendor', 'scripts', 'firmware'))  # in this repo
 
 import bootcrit
 import c850loader
@@ -737,8 +738,13 @@ def check_dsp_writes(stock_img, flat, dsp, start, rep, out_img=None):
 
 
 def is_gated_pool(stock, out, profile, span, allowed, payload):
-    """Prove the service path of an allowlisted, four-byte pool redirect."""
-    _, kind, lo, hi = span
+    """Prove the service path of an allowlisted, four-byte pool redirect. A
+    span of several adjacent pool words (the diff merges neighbours, e.g. the
+    exfat mod's 0x0C10E5BC and 0x0C10E5C0) passes when every word does."""
+    mod_name, kind, lo, hi = span
+    if kind == 'site' and not lo % 4 and hi > lo + 4 and not (hi - lo) % 4:
+        return all(is_gated_pool(stock, out, profile, (mod_name, kind, w, w + 4), allowed, payload)
+                   for w in range(lo, hi, 4))
     if (kind != 'site' or lo % 4 or hi != lo + 4 or
             profile.flash_base + lo not in allowed or not payload):
         return False
@@ -1061,11 +1067,15 @@ def identify(data):
 def find_stock(model, directory):
     """Path of the official MAIN file of `model` (the one models/<id>.conf
     pins by sha256) in the folder of the file under test, the checkout's fw/
-    tree or the model's firmware folder; None when there is none."""
+    tree or the model's firmware folder; None when there is none. With
+    $CDJ_EMULATOR set, the checkout is that emulator checkout."""
     from launcher import layout
     from launcher import model as cdj_model
     name, digest = modelfw.main_file(model)
     lay = layout.Layout()
+    if os.environ.get('CDJ_EMULATOR'):  # stock firmware lives in an emulator checkout
+        lay.root = os.path.abspath(os.environ['CDJ_EMULATOR'])
+        lay.extract = os.path.join(lay.root, 'extract')
     folders = [directory, cdj_model.extract_dir(lay, cdj_model.load(model))]
     for root, _, _ in os.walk(os.path.join(lay.root, 'fw')):
         folders.append(root)
