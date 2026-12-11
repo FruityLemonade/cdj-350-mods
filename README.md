@@ -31,9 +31,9 @@ Keep the original update and use the [official CDJ-350 update guide](https://dow
 
 ## Build the site locally
 
-Build the emulator project's SH-2A toolchain with
-`scripts/build/sh_elf_toolchain.sh`. Point the website build at its
-`sh-elf-` prefix.
+Build the SH-2A toolchain with `tools/sh_elf_toolchain.sh` from
+[CDJ-850 Mods](https://github.com/FruityLemonade/cdj-850-mods). Point the
+website build at its `sh-elf-` prefix.
 
 ```sh
 CDJ850_SH_ELF=/path/to/tools/sh-elf/bin/sh-elf- python3 build.py
@@ -41,10 +41,14 @@ python3 -m http.server --directory dist
 ```
 
 The build packages the compiled mod payloads (one per combination of payload
-mods) and the emulator project's patch and validation tools. No firmware file is needed to build the site. The browser worker
+mods) and the patch and validation tools. No firmware file is needed to build the site. The browser worker
 loads Pyodide for the patch engine. The stock repacker runs directly in JavaScript.
 
-GitHub Actions refreshes the vendored tools and publishes the static site to
-GitHub Pages. [`vendor/UPSTREAM`](vendor/UPSTREAM) records the source revision used for the vendored tools. The [CDJ-350 firmware notes](https://github.com/FruityLemonade/cdj-850-emulator/blob/main/docs/cdj350.md) cover the mod behavior and test status.
+The mod source for both decks lives in
+[CDJ-850 Mods](https://github.com/FruityLemonade/cdj-850-mods).
+`python3 sync_vendor.py path/to/cdj-850-mods` copies its `mods/` and its
+vendored emulator tools into `vendor/`. GitHub Actions runs that sync every
+hour and publishes the static site to GitHub Pages.
+[`vendor/UPSTREAM`](vendor/UPSTREAM) records the cdj-850-mods commit used. The [CDJ-350 firmware notes](https://github.com/FruityLemonade/cdj-850-emulator/blob/main/docs/cdj350.md) cover the mod behavior and test status.
 
 Derived from [CDJ-850 Mods](https://github.com/FruityLemonade/cdj-850-mods). Licensed under GPL-2.0-or-later.

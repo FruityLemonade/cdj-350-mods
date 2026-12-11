@@ -7,14 +7,14 @@ on:
     - cron: "17 * * * *"
   workflow_dispatch:
   repository_dispatch:
-    types: [emulator-updated]
+    types: [emulator-updated, mods-updated]
 
 concurrency:
   group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 env:
-  UPSTREAM_REPO: FruityLemonade/cdj-850-emulator
+  UPSTREAM_REPO: FruityLemonade/cdj-850-mods
 
 jobs:
   build:
@@ -47,7 +47,7 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add -A vendor
-            git commit -m "Sync tools from cdj-850-emulator@$(cut -c1-7 vendor/UPSTREAM)"
+            git commit -m "Sync mods and tools from cdj-850-mods@$(cut -c1-7 vendor/UPSTREAM)"
             git push origin HEAD:main
           elif [ "$GITHUB_EVENT_NAME" = schedule ]; then
             exit 0
@@ -59,13 +59,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: upstream/tools/sh-elf
-          key: sh-elf-${{ runner.os }}-${{ hashFiles('upstream/scripts/build/sh_elf_toolchain.sh') }}
+          key: sh-elf-${{ runner.os }}-${{ hashFiles('upstream/tools/sh_elf_toolchain.sh') }}
       - name: Build the SH-2A toolchain
         if: (steps.sync.outputs.publish == 'true' || github.ref != 'refs/heads/main') && steps.sh-toolchain.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q build-essential zlib1g-dev
-          upstream/scripts/build/sh_elf_toolchain.sh
+          upstream/tools/sh_elf_toolchain.sh
       - name: Build the site
         if: steps.sync.outputs.publish == 'true' || github.ref != 'refs/heads/main'
         env:

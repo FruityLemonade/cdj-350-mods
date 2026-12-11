@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Refresh the shared tools and check for CDJ-350 firmware mods.
 
-    python3 sync_vendor.py path/to/cdj-850-emulator
+    python3 sync_vendor.py path/to/cdj-850-mods
 
-Copies launcher/, models/, mods/ and scripts/firmware/ (documentation and
-tests left out), records the emulator commit in vendor/UPSTREAM, and reports
-new CDJ-350 ports for review. Prints "changed" or "unchanged";
-an emulator commit that leaves the copied files as they are keeps the old
-vendor/UPSTREAM and counts as unchanged.
+Copies mods/ from a cdj-850-mods checkout, which holds the mod source for
+both decks, and launcher/, models/ and scripts/firmware/ from its vendor/
+copy of the emulator (documentation and tests left out). Records the
+cdj-850-mods commit in vendor/UPSTREAM and reports new CDJ-350 ports for
+review. Prints "changed" or "unchanged"; a commit that leaves the copied
+files as they are keeps the old vendor/UPSTREAM and counts as unchanged.
 """
 import shutil
 import subprocess
@@ -17,7 +18,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 VENDOR = ROOT / "vendor"
-TREES = ("launcher", "models", "mods", "scripts/firmware")
+# Where each vendored tree lives in a cdj-850-mods checkout.
+TREES = {"launcher": "vendor/launcher", "models": "vendor/models",
+         "mods": "mods", "scripts/firmware": "vendor/scripts/firmware"}
 SKIP_NAMES = {"Makefile", "__pycache__", ".DS_Store", "build"}
 SKIP_SUFFIXES = {".md", ".pyc"}
 MODEL = "cdj350"
@@ -50,16 +53,16 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     upstream = Path(sys.argv[1]).resolve()
-    for tree in TREES:
-        if not (upstream / tree).is_dir():
-            sys.exit(f"{upstream} has no {tree}/; is it a cdj-850-emulator checkout?")
+    for source in TREES.values():
+        if not (upstream / source).is_dir():
+            sys.exit(f"{upstream} has no {source}/; is it a cdj-850-mods checkout?")
     commit = subprocess.run(["git", "-C", str(upstream), "rev-parse", "HEAD"],
                             check=True, capture_output=True, text=True).stdout.strip()
 
     for name in OFFERED:
         mod = Path("mods") / name
         if ((VENDOR / mod / MODEL / "patch.py").is_file()
-                and not (upstream / mod / MODEL / "patch.py").is_file()):
+                and not (upstream / TREES["mods"] / name / MODEL / "patch.py").is_file()):
             # Scheduled sync can follow a main branch that predates this port.
             print(f"::notice title=Vendor sync deferred::Upstream does not have the offered {MODEL} {name} port yet.")
             print("unchanged")
@@ -68,11 +71,11 @@ def main():
     before = snapshot(VENDOR)
     recorded = before.pop("UPSTREAM", None)
     shutil.rmtree(VENDOR, ignore_errors=True)
-    for tree in TREES:
-        for source in sorted((upstream / tree).rglob("*")):
-            relative = source.relative_to(upstream)
+    for tree, origin in TREES.items():
+        for source in sorted((upstream / origin).rglob("*")):
+            relative = source.relative_to(upstream / origin)
             if source.is_file() and all(wanted(Path(part)) for part in relative.parts):
-                target = VENDOR / relative
+                target = VENDOR / tree / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, target)
     changed = before != snapshot(VENDOR)
