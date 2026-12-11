@@ -20,9 +20,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     outputs:
-      publish: ${{ steps.sync.outputs.publish }}
+      publish: ${{ steps.publish.outputs.publish }}
+      synced: ${{ steps.sync.outputs.synced }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/checkout@v6
@@ -34,46 +35,58 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Sync tools and check for CDJ-350 ports
+      # The sync only feeds this build. main is protected, so CI never commits
+      # vendor/; a PR that runs sync_vendor.py brings the committed copy up to date.
+      - name: Sync mods and tools and check for CDJ-350 ports
         id: sync
         shell: bash
         run: |
-          result=$(python3 sync_vendor.py upstream | tee /dev/stderr | tail -n 1)
-          echo "publish=false" >> "$GITHUB_OUTPUT"
-          if [ "$GITHUB_REF" != refs/heads/main ]; then
-            exit 0
+          python3 sync_vendor.py upstream
+          synced=$(find vendor/launcher vendor/models vendor/mods vendor/scripts -type f -print0 \
+            | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+          echo "synced=$synced" >> "$GITHUB_OUTPUT"
+      - name: Look for a deploy of the same synced files
+        id: deployed
+        if: github.event_name == 'schedule'
+        uses: actions/cache/restore@v4
+        with:
+          path: .deployed
+          key: deployed-${{ steps.sync.outputs.synced }}
+          lookup-only: true
+      - name: Decide whether to publish
+        id: publish
+        shell: bash
+        env:
+          ALREADY_DEPLOYED: ${{ steps.deployed.outputs.cache-hit }}
+        run: |
+          # Pushes to main and manual runs always publish. The hourly run
+          # publishes only when the synced files differ from the last deploy.
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$ALREADY_DEPLOYED" != true ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
-          if [ "$result" = changed ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -A vendor
-            git commit -m "Sync mods and tools from cdj-850-mods@$(cut -c1-7 vendor/UPSTREAM)"
-            git push origin HEAD:main
-          elif [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            exit 0
-          fi
-          echo "publish=true" >> "$GITHUB_OUTPUT"
       - name: Cache the SH-2A toolchain
         id: sh-toolchain
-        if: steps.sync.outputs.publish == 'true' || github.ref != 'refs/heads/main'
+        if: steps.publish.outputs.publish == 'true' || github.ref != 'refs/heads/main'
         uses: actions/cache@v4
         with:
           path: upstream/tools/sh-elf
           key: sh-elf-${{ runner.os }}-${{ hashFiles('upstream/tools/sh_elf_toolchain.sh') }}
       - name: Build the SH-2A toolchain
-        if: (steps.sync.outputs.publish == 'true' || github.ref != 'refs/heads/main') && steps.sh-toolchain.outputs.cache-hit != 'true'
+        if: (steps.publish.outputs.publish == 'true' || github.ref != 'refs/heads/main') && steps.sh-toolchain.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q build-essential zlib1g-dev
           upstream/tools/sh_elf_toolchain.sh
       - name: Build the site
-        if: steps.sync.outputs.publish == 'true' || github.ref != 'refs/heads/main'
+        if: steps.publish.outputs.publish == 'true' || github.ref != 'refs/heads/main'
         env:
           CDJ850_SH_ELF: ${{ github.workspace }}/upstream/tools/sh-elf/bin/sh-elf-
           PATCH_COUNTER_URL: ${{ vars.PATCH_COUNTER_URL }}
         run: python3 build.py
       - uses: actions/upload-pages-artifact@v4
-        if: steps.sync.outputs.publish == 'true'
+        if: steps.publish.outputs.publish == 'true'
         with:
           path: dist
 
@@ -90,3 +103,9 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+      - name: Remember the deployed sync
+        run: echo "${{ needs.build.outputs.synced }}" > .deployed
+      - uses: actions/cache/save@v4
+        with:
+          path: .deployed
+          key: deployed-${{ needs.build.outputs.synced }}

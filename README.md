@@ -47,8 +47,10 @@ loads Pyodide for the patch engine. The stock repacker runs directly in JavaScri
 The mod source for both decks lives in
 [CDJ-850 Mods](https://github.com/FruityLemonade/cdj-850-mods).
 `python3 sync_vendor.py path/to/cdj-850-mods` copies its `mods/` and its
-vendored emulator tools into `vendor/`. GitHub Actions runs that sync every
-hour and publishes the static site to GitHub Pages.
+vendored emulator tools into `vendor/`. GitHub Actions runs that sync for every
+build and checks every hour, publishing the static site to GitHub Pages when
+the synced files change. It does not commit them; refresh the committed
+`vendor/` with a pull request.
 [`vendor/UPSTREAM`](vendor/UPSTREAM) records the cdj-850-mods commit used. The [CDJ-350 firmware notes](https://github.com/FruityLemonade/cdj-850-emulator/blob/main/docs/cdj350.md) cover the mod behavior and test status.
 
 Derived from [CDJ-850 Mods](https://github.com/FruityLemonade/cdj-850-mods). Licensed under GPL-2.0-or-later.
