@@ -86,6 +86,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIRMWARE = os.path.join(HERE, '..', 'scripts', 'firmware')
+if not os.path.isdir(FIRMWARE):  # in this repo the emulator's scripts are vendored
+    FIRMWARE = os.path.join(HERE, '..', 'vendor', 'scripts', 'firmware')
 sys.path.insert(0, HERE)
 sys.path.insert(0, FIRMWARE)
 
@@ -179,9 +181,12 @@ def conf_rows(model=None):
     (three_band) stands for every patch it switches on. With a model, a mod's
     MOD_ENV_<MODEL> list replaces its MOD_ENV (the CDJ-350 ports name other
     patches than the CDJ-850 ones)."""
-    rows = mod_rows.load(layout.Layout())
+    lay = layout.Layout()
+    # Layout finds mods/ beside launcher/; in this repo launcher/ is vendored one level down.
+    lay.emu = os.path.dirname(HERE)
+    rows = mod_rows.load(lay)
     if model:
-        by_key = {row.key: row for row in mod_rows.load(layout.Layout(), model)}
+        by_key = {row.key: row for row in mod_rows.load(lay, model)}
         rows = [by_key.get(row.key, row) for row in rows]
     return {row.key: [re.sub(r'^CDJ_(GUI|MAIN)_', '', knob).lower() for knob in row.env.split('+')]
             for row in rows}
@@ -302,8 +307,14 @@ def main():
         print('patch_update: section %d (%s, Ver%s) %d -> %d bytes'
               % (idx + 1, target, version, len(section), len(sections[idx])))
 
-    if names and not any(state != 'skipped' for state, _ in report.values()):
-        die('nothing to patch: %s' % '; '.join('%s: %s' % (n, why) for n, (_, why) in report.items()))
+    # A patch that was asked for but not applied (no sh-elf toolchain for a payload mod, a firmware
+    # version it was not verified for, ...) must never yield a UPD that looks complete: refuse, write nothing.
+    failed = {n: why for n, (state, why) in report.items() if state == 'skipped'}
+    if failed:
+        die('A modification could not be applied; nothing written. %s'
+            % '; '.join('%s: %s' % (n, why) for n, why in failed.items()))
+    if names and not report:
+        die('nothing to patch')
 
     manifest = b'' if fw.bare else b''.join(b'%d\r\n' % len(s) for s in sections)
     output = manifest + b''.join(sections) + trailer
