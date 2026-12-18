@@ -3,8 +3,8 @@
 
 Streams a 100-column zoomed/scrolling waveform into the existing 100x5 VFD strip
 (0x0C9D1199 / 0x0C9D1188, transmitted by panel_tx_waveform at 0x0C0662AE) at up
-to 50 Hz while keeping rows 1-2 untouched (fully compatible with info_order and
-phase_meter). Scrolling counterclockwise on INFO Page 1 (cursor 0) zooms out:
+to 50 Hz while keeping rows 1-2 untouched (fully compatible with info_order).
+ Scrolling counterclockwise on INFO Page 1 (cursor 0) zooms out:
 close (4 s) -> mid (8 s) -> medium (16 s) -> whole-track overview; scrolling
 clockwise zooms back in before advancing to INFO Page 2. Code is C in
 payload/waveform.c.
@@ -37,7 +37,7 @@ MODS = {
         args=[],
         literal=False,
         hook=True,
-        after=('bpm999', 'bpm_decimals', 'bpm_lock_display', 'info_order', 'phase_meter'),
+        after=('bpm999', 'bpm_decimals', 'info_order'),
         routine='payload:waveform_hook',
         **BPM_SITE,
     ),
@@ -76,9 +76,10 @@ MODS = {
     'waveform_center_marker': PoolRedirect(
         what='Waveform: mark playhead, beat grid, and active loop on the red strip',
         target='main', fw_versions=('1.13',),
-        anchor=Anchor(sig=[0x430B, 0x2610, 0xD33A, 0x434B,
-                           0xD435, 0x6042, 0xE700], index=2, literal=True),
-        old=0x0C0664A8, routine='payload:waveform_center_marker',
+        anchor=Anchor(sig=[0xD23A, 0x6122, 0xD43A, 0xD63A, 0x2410,
+                           0xD33A, 0x430B, 0x2610, 0xD33A, 0x434B],
+                      index=8, literal=True),
+        old=0x0C0664A8, routine='payload:c850_ui_tx_saved_cues',
     ),
     'waveform_tx_waveform': PoolRedirect(
         what='Waveform: transmit 0..15 columns without truncating at zero bytes when zoomed',
