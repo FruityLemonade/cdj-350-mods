@@ -38,7 +38,7 @@ PROVEN_ALWAYS_ON = [
     "BPM up to 999 (grid & BPM LOCK master BPM)",
 ]
 PROVEN_TOGGLEABLE = [
-    "Quantized loops with block loops (UTILITY: QUANTIZE, Q SIZE)",
+    "Quantized loops with block loops & dynamic-grid drift fix (UTILITY: QUANTIZE, Q SIZE)",
     "Played markers (*) & BPM/key sort (UTILITY: SORT)",
 ]
 EXPERIMENTAL_ALWAYS_ON = [
