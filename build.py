@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Build the static CDJ-350 patcher. No firmware input is needed."""
+"""Build the static CDJ-350 patcher (Standard + Experimental builds). No firmware input needed."""
 import hashlib
 import json
 import os
 import shutil
 import sys
-from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -24,10 +23,13 @@ from patcher import MODEL  # noqa: E402
 
 
 def package_engine(bundle):
-    payload_mods = sorted(set(patcher.OPTIONS) & set(payloadbuild.payload_mods(MODEL)))
-    groups = [group for count in range(1, len(payload_mods) + 1)
-              for group in combinations(payload_mods, count)]
-    mod_dirs = patcher.OPTIONS.keys() | {"loader", "payload", "players"}
+    payload_mods = set(payloadbuild.payload_mods(MODEL))
+    groups = sorted({
+        tuple(sorted(set(spec["mods"]) & payload_mods))
+        for spec in patcher.BUILDS.values()
+        if spec["mods"]
+    })
+    mod_dirs = patcher.MODS.keys() | {"loader", "payload", "players"}
     with ZipFile(bundle, "w", compression=ZIP_DEFLATED) as archive:
         def add(name, data):
             archive.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
@@ -45,6 +47,7 @@ def package_engine(bundle):
             key = "payloads/" + "+".join(group)
             add(key + ".bin", payload.blob)
             add(key + ".json", json.dumps(payload.symbols, sort_keys=True))
+    print(f"Packaged {len(groups)} payload builds", flush=True)
 
 
 def main():
@@ -57,6 +60,17 @@ def main():
         "stockHash": model.upd_sha256[0],
         "versionOffset": VERSION_OFF,
         "counterUrl": os.environ.get("PATCH_COUNTER_URL", "").strip(),
+        "builds": [
+            {
+                "id": build_id,
+                "title": spec["title"],
+                "badge": spec["badge"],
+                "description": spec["description"],
+                "alwaysOn": spec["alwaysOn"],
+                "toggleable": spec["toggleable"],
+            }
+            for build_id, spec in patcher.BUILDS.items()
+        ],
     }
     stock_module = f"export default {json.dumps(config)};\n".encode("utf-8")
     assets = sorted(path for path in web.iterdir() if path.name != "index.html")
@@ -83,7 +97,6 @@ def main():
         shutil.copyfile(ROOT / "LICENSE", staging / "LICENSE")
         (staging / ".nojekyll").touch()
 
-        # Publish only after the payload and all site assets are ready.
         shutil.rmtree(DIST, ignore_errors=True)
         staging.replace(DIST)
     print(f"Built assets/{key}")

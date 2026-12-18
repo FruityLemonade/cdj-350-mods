@@ -15,20 +15,48 @@ CDJ-350 during USB playback in the [emulator](https://github.com/FruityLemonade/
 
 1. Get the CDJ-350 v1.14 update from [AlphaTheta's firmware downloads](https://pioneer-support.zendesk.com/hc/en-us/articles/11949537649305-Firmware) and extract `C350MAIN.UPD`.
 2. Choose the original file in the patcher. It checks the official SHA-256 and works on your local copy in the browser.
-3. Select the modifications you want to apply (any combination). The output version defaults to `1.15`. For a byte-for-byte stock copy, clear all checkboxes and enter `1.14`.
+3. Choose **Standard build** (hardware-tested), **Experimental build** (adds the newer ports below, statically validated and awaiting hardware testing), or **Stock v1.14 repack**. Standard and Experimental require an output version that differs from `1.14` (default `1.15`). For a byte-for-byte stock copy, choose **Stock v1.14 repack** and enter `1.14`.
 4. Select **Patch firmware** or **Repack firmware**, then download `C350MAIN.UPD`.
 
 Keep the original update and use the [official CDJ-350 update guide](https://downloads.support.alphatheta.com/firmwares/dj-players/CDJ-350/CDJ-350_update_guide_en.pdf) for the deck's update procedure.
 
-## Available modifications
+## Available builds
+
+### Standard build (hardware tested)
 
 All of these have been tested on a real CDJ-350:
 
 - **USB FLAC playback**: stereo 16- or 24-bit FLAC at 44.1 or 48 kHz.
-- **Quantized loops**: snap loop points to the rekordbox grid and wrap on audio blocks to prevent drift. In `UTILITY`, use `QUANTIZE` to switch the mod on or off and `Q SIZE` to select 1, 1/2 or 1/4 beat. The settings are saved.
+- **Quantized loops**: snap loop points (and CUE while paused) to the rekordbox grid and wrap on audio blocks to prevent drift. In `UTILITY`, use `QUANTIZE` to switch the mod on or off and `Q SIZE` to select 1, 1/2 or 1/4 beat. The settings are saved.
 - **INFO track details**: the INFO rotary shows `Title - Artist`, the actual BPM with two decimals and the Camelot key (such as `128.23 8A`), and `RATING ****` for rekordbox USB tracks.
 - **Played markers and track sort**: tracks played for over 20 seconds get a `*` in the USB browser, and `TRACK` lists by BPM or key (`UTILITY` > `SORT`: DEFAULT / BPM / KEY, saved).
 - **BPM up to 999**: beat grids above 180 BPM keep their real tempo instead of `180.0`, and the `BPM LOCK` master BPM goes up to 999.
+
+### Experimental build (statically validated, not yet hardware tested)
+
+Includes everything in **Standard build** plus:
+
+- **exFAT USB sticks**: mount, browse, rekordbox database, playback, and saving settings on exFAT drives (service-mode firmware updates still require FAT32).
+- **USBdjLink (core)**: hold `USB` + `PC` to mount a computer's rekordbox export over the rear USB-B port with a 2-row FL drive list (core link only; no dot-matrix phase meter or `BEAT SELECT` sync combos).
+- **WIDE tempo on USB**: `TEMPO` cycles `±6%` → `±10%` → `±16%` → `WIDE` (`±100%`) on USB tracks using the CD step table and overflow-safe pitch multiplier.
+- **Loop resize**: while a USB loop plays, `LOOP DIVIDE -` / `+` halves or doubles the active loop (rekordbox grid aware, `1/16` beat up to `32` beats, or frame halving/doubling off grid) without resetting to Loop-In when the playhead is before the new out.
+- **Beat Jump & Loop Move**: hold `BPM LOCK` + `SEARCH +` / `-` to jump forward/back by `N` beats on the rekordbox grid (or move an active loop), keeping position inside the beat. Hold `BPM LOCK` + `LOOP DIVIDE +` / `-` (or use `UTILITY` > `JUMP SIZE`) to pick `1 / 2 / 4 / 8 / 16 / 32` beats. A plain `BPM LOCK` tap still toggles BPM Lock.
+- **96 / 88.2 kHz WAV/AIFF playback**: halfband decimation by 2 before the stock path to 44.1 kHz, plus browser tag reading for rates from 48 kHz up.
+- **Version display**: `UTILITY` > `Ver` shows `V<custom> (1.14)`.
+- **USB audio decode optimizations**:
+  - **`wav_swap_half`**: halves the USB WAV byte-swap loop to the decoded halfwords only.
+  - **`cached_decode_buf`**: uses the cached alias of the USB decode buffer (`0x0DFE0000`) instead of uncached SDRAM (`0x2DFE0000`).
+  - **`pcm_zero_copy`**: skips the staging buffer copy at 44.1 kHz.
+
+### Not included on CDJ-350
+
+- **Display blocked**: `waveform` (no dot-matrix display).
+- **Intentionally skipped**: `loop_load_reset`, `hot_cues`, `loop_roll`.
+- **Already native / covered**: `phase_meter`, `bpm_lock`, `auto_standby` (stock v1.14 has OFF/20/40/60 min), `bpm_decimals` (in `info_order`).
+
+### Stock v1.14 repack
+
+No modifications. Repacks the official `C350MAIN.UPD` with your chosen version label (e.g. for rollback).
 
 To reach the new `UTILITY` items, hold `DISPLAY/UTILITY` and turn past `Ver`.
 
@@ -41,7 +69,7 @@ All four live under [github.com/FruityLemonade](https://github.com/FruityLemonad
 | [cdj-850-mods](https://github.com/FruityLemonade/cdj-850-mods) | Mod sources for the CDJ-850 and CDJ-350, plus the [CDJ-850 browser patcher](https://fruitylemonade.github.io/cdj-850-mods/). |
 | [cdj-350-mods](https://github.com/FruityLemonade/cdj-350-mods) | This project: the CDJ-350 browser patcher. Mods are synced from cdj-850-mods. |
 | [cdj-850-emulator](https://github.com/FruityLemonade/cdj-850-emulator) | QEMU-based emulator of the CDJ-850, CDJ-350 and CDJ-400. It contains no mods and finds them via `CDJ_MODS` or `../cdj-850-mods`. |
-| [USBdjLink](https://github.com/FruityLemonade/USBdjLink) | A Rust app (`cdj850-bridge`) for macOS, Linux and Windows. With the `usbb_link` firmware mod, a CDJ-850 connected by its rear USB-B port can browse and play rekordbox exports served by the computer (image files, export folders, USB sticks, or LAN Pro DJ Link players' media), and several decks can share memory cues, Tag List and History. It is CDJ-850 only; the CDJ-350 has no such mod. Experimental. |
+| [USBdjLink](https://github.com/FruityLemonade/USBdjLink) | A Rust app (`cdj850-bridge`) for macOS, Linux and Windows. With the `usbb_link` firmware mod, a CDJ-850 (or a CDJ-350 on the experimental build) connected by its rear USB-B port can browse and play rekordbox exports served by the computer. Experimental. |
 
 ## Development
 
@@ -56,8 +84,7 @@ CDJ850_SH_ELF=/path/to/tools/sh-elf/bin/sh-elf- python3 build.py
 python3 -m http.server --directory dist
 ```
 
-The build packages the compiled mod payloads (one per combination of payload
-mods) and the patch and validation tools. No firmware file is needed to build the site. The browser worker
+The build packages the two compiled mod payloads (Standard and Experimental) and the patch and validation tools. No firmware file is needed to build the site. The browser worker
 loads Pyodide for the patch engine. The stock repacker runs directly in JavaScript.
 
 The mod source for both decks lives in

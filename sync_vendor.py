@@ -25,7 +25,12 @@ SKIP_NAMES = {"Makefile", "__pycache__", ".DS_Store", "build"}
 SKIP_SUFFIXES = {".md", ".pyc"}
 MODEL = "cdj350"
 # Support code and developer tools need no review as user-selectable mods.
-OFFERED = {"flac", "quant_loops", "info_order", "browse", "bpm999"}
+OFFERED = {
+    "flac", "quant_loops", "info_order", "browse", "bpm999",
+    "version_display", "wav_swap_half", "cached_decode_buf",
+    "pcm_zero_copy", "hires", "exfat", "usbb_link", "tempo_wide",
+    "loop_resize", "beat_jump",
+}
 NOT_OFFERED = OFFERED | {"loader", "payload", "players", "bpm_probe", "dsp_probe", "payload_demo"}
 
 
