@@ -27,7 +27,7 @@ Keep the original update and use the [official CDJ-350 update guide](https://dow
 All of these have been tested on a real CDJ-350:
 
 - **USB FLAC playback**: stereo 16- or 24-bit FLAC at 44.1 or 48 kHz.
-- **Quantized loops**: snap loop points (and CUE while paused) to the rekordbox grid and wrap on audio blocks to prevent drift. In `UTILITY`, use `QUANTIZE` to switch the mod on or off and `Q SIZE` to select 1, 1/2 or 1/4 beat. The settings are saved.
+- **Quantized loops**: snap loop points (and CUE while paused) to the rekordbox grid and wrap on audio blocks to prevent drift (including grids whose tempo changes inside the loop). In `UTILITY`, use `QUANTIZE` to switch the mod on or off and `Q SIZE` to select 1, 1/2 or 1/4 beat. The settings are saved.
 - **INFO track details**: the INFO rotary shows `Title - Artist`, the actual BPM with two decimals and the Camelot key (such as `128.23 8A`), and `RATING ****` for rekordbox USB tracks.
 - **Played markers and track sort**: tracks played for over 20 seconds get a `*` in the USB browser, and `TRACK` lists by BPM or key (`UTILITY` > `SORT`: DEFAULT / BPM / KEY, saved).
 - **BPM up to 999**: beat grids above 180 BPM keep their real tempo instead of `180.0`, and the `BPM LOCK` master BPM goes up to 999.
@@ -37,7 +37,7 @@ All of these have been tested on a real CDJ-350:
 Includes everything in **Standard build** plus:
 
 - **exFAT USB sticks**: mount, browse, rekordbox database, playback, and saving settings on exFAT drives (service-mode firmware updates still require FAT32).
-- **USBdjLink (core)**: hold `USB` + `PC` to mount a computer's rekordbox export over the rear USB-B port with a 2-row FL drive list (core link only; no dot-matrix phase meter or `BEAT SELECT` sync combos).
+- **[USBdjLink](https://github.com/FruityLemonade/USBdjLink) (core)**: hold `USB` + `PC` to mount a computer's rekordbox export over the rear USB-B port with a 2-row FL drive list (core link only; no dot-matrix phase meter or `BEAT SELECT` sync combos).
 - **WIDE tempo on USB**: `TEMPO` cycles `±6%` → `±10%` → `±16%` → `WIDE` (`±100%`) on USB tracks using the CD step table and overflow-safe pitch multiplier.
 - **Loop resize**: while a USB loop plays, `LOOP DIVIDE -` / `+` halves or doubles the active loop (rekordbox grid aware, `1/16` beat up to `32` beats, or frame halving/doubling off grid) without resetting to Loop-In when the playhead is before the new out.
 - **Beat Jump & Loop Move**: hold `BPM LOCK` + `SEARCH +` / `-` to jump forward/back by `N` beats on the rekordbox grid (or move an active loop), keeping position inside the beat. Hold `BPM LOCK` + `LOOP DIVIDE +` / `-` (or use `UTILITY` > `JUMP SIZE`) to pick `1 / 2 / 4 / 8 / 16 / 32` beats. A plain `BPM LOCK` tap still toggles BPM Lock.
@@ -47,12 +47,6 @@ Includes everything in **Standard build** plus:
   - **`wav_swap_half`**: halves the USB WAV byte-swap loop to the decoded halfwords only.
   - **`cached_decode_buf`**: uses the cached alias of the USB decode buffer (`0x0DFE0000`) instead of uncached SDRAM (`0x2DFE0000`).
   - **`pcm_zero_copy`**: skips the staging buffer copy at 44.1 kHz.
-
-### Not included on CDJ-350
-
-- **Display blocked**: `waveform` (no dot-matrix display).
-- **Intentionally skipped**: `loop_load_reset`, `hot_cues`, `loop_roll`.
-- **Already native / covered**: `phase_meter`, `bpm_lock`, `auto_standby` (stock v1.14 has OFF/20/40/60 min), `bpm_decimals` (in `info_order`).
 
 ### Stock v1.14 repack
 
