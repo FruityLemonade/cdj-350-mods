@@ -86,7 +86,8 @@ typedef void c850_hook_fn(u32 *regs, u32 *sp);
 
 static inline s32 c850_effective_pitch(void)
 {
-    return C850_BPMLOCK_ACTIVE == 1 ? (s32)C850_BPMLOCK_PITCH : (s32)C850_PITCH;
+    /* Command 9 feeds the pitch latch; use the same provider as the player. */
+    return C850_FN(C850_U32(0x0C0E4CF4u), s32, (u32, u32, u32))(9, 0, 0);
 }
 
 /* ---- INFO screen & DB records ---- */
@@ -189,6 +190,15 @@ static inline s32 c850_effective_pitch(void)
 #define C850_PCM_WRITE_SLOT     C850_U16(0x0CE6DB94) /* slot pcm_ring_write fills next */
 #define C850_PCM_WRITE_POS      C850_U32(0x0CE6DB90) /* frames of it already filled (0..587) */
 #define C850_PCM_SECTOR_BYTES   0x930u               /* 2352 B = 588 stereo 16-bit frames */
+
+/* The ring write index, 0..2399. The word reads 2400 once the decoder has filled
+ * slot 2399 and no new job has wrapped it yet (a full ring while a loop plays,
+ * observed in the emulator): the next write goes to slot 0. */
+static inline u32 c850_ring_write_index(void)
+{
+    u32 w = C850_RING_WRITE_INDEX;
+    return w == C850_PCM_RING_SLOTS ? 0u : w;
+}
 #define C850_PCM_READ_PTR       C850_U32(0x0C7F6470) /* next block the IRQ7 feeder plays */
 #define C850_PCM_BLOCK_BYTES    0x150u               /* one DSPDREQ: 84 stereo samples, 1.9 ms */
 #define C850_BLOCKS_PER_FRAME   7u                   /* 0x930 = 7 x 0x150 */
@@ -323,6 +333,11 @@ void c850_pcm_ring_changed(u32 slot, u32 count); /* c850_pcm.c: `count` ring slo
  * pcm_rate_copy is a plain copy of the samples. */
 #define c850_pcm_rate_init             C850_FN(0x0C0F95C0, void, (u32 rate))
 #define c850_pcm_rate_copy             C850_FN(0x0C0F95E6, u32, (const s16 *src, void *dst, u32 channels, u32 samples, u32 *frames_out))
+/* common/c850_rate.c: the shared pool 0x0C0BFA4C target (c850_rate_copy) and
+ * what follows the rate mods in it (the copy, or pcm_zero_copy's pass-through) */
+u32 c850_rate_copy_tail(const s16 *src, void *dst, u32 channels, u32 samples, u32 *frames_out);
+/* payload/common/c850_ring_req.c: the stock cue prefill request after the cache restore. */
+void c850_ring_request_tail(int kind, int p2, u32 max, u32 pos, u32 count, u32 start, int p7);
 #define C850_PCM_SAMPLE_RATE           C850_U32(0x0CE6DBAC)
 #define C850_PCM_RATIO_IN              C850_U16(0x0CE6DBA8) /* input frames per block */
 #define C850_PCM_RATIO_OUT             C850_U16(0x0CE6DBAA) /* output frames per block */
