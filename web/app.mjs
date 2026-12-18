@@ -5,8 +5,11 @@ const get = (id) => document.getElementById(id);
 const picker = get("firmware");
 const pick = get("pick");
 const dropzone = get("dropzone");
+const buildOptions = get("builds");
+const buildDetails = get("build-details");
+const alwaysOnList = get("always-on-list");
+const toggleableList = get("toggleable-list");
 const version = get("version");
-const modBoxes = [...document.querySelectorAll('#mods-panel input[type="checkbox"]')];
 const build = get("build");
 const download = get("download");
 const patchCount = get("patch-count");
@@ -17,6 +20,31 @@ let fileAttempt = 0;
 let downloadUrl = null;
 let activeWorker = null;
 let displayedPatchCount = -1;
+
+const buildsById = new Map(stock.builds.map((item) => [item.id, item]));
+const selectedBuildId = () => buildOptions.querySelector("input:checked")?.value ?? stock.builds[0]?.id ?? "stable";
+
+for (const [index, option] of stock.builds.entries()) {
+  const card = get("build-template").content.cloneNode(true);
+  const radio = card.querySelector("input");
+  radio.value = option.id;
+  radio.checked = index === 0;
+  card.querySelector(".build-title strong").textContent = option.title;
+  const badge = card.querySelector(".badge");
+  badge.textContent = option.badge;
+  badge.dataset.kind = option.id;
+  card.querySelector(".build-desc").textContent = option.description;
+  get("build-options").append(card);
+}
+
+function renderFeatureList(list, items) {
+  list.replaceChildren();
+  for (const label of items) {
+    const li = document.createElement("li");
+    li.textContent = label;
+    list.append(li);
+  }
+}
 
 function status(message, tone = "") {
   get("status").textContent = message;
@@ -34,7 +62,6 @@ async function updatePatchCount(method) {
     });
     if (!response.ok) return;
     const { count } = await response.json();
-    // A delayed read or earlier write can arrive after a newer total.
     if (!Number.isSafeInteger(count) || count <= displayedPatchCount) return;
     displayedPatchCount = count;
     patchCount.textContent = `${count.toLocaleString()} firmware ${count === 1 ? "build" : "builds"} completed`;
@@ -56,29 +83,34 @@ function resetDownload() {
   build.hidden = false;
 }
 
-function selectedMods() {
-  return modBoxes.filter((box) => box.checked).map((box) => box.value);
-}
-
 function renderControls() {
-  const selections = selectedMods();
-  const hasMods = selections.length > 0;
+  const buildId = selectedBuildId();
+  const chosen = buildsById.get(buildId);
+  const isStock = buildId === "stock";
   const badFormat = !validVersion(version.value);
-  const sameVersion = hasMods && version.value === stock.stockVersion;
+  const sameVersion = !isStock && version.value === stock.stockVersion;
   const invalid = badFormat || sameVersion;
   const versionHelp = get("version-help");
-  versionHelp.textContent = hasMods
-    ? `Choose a version that differs from stock v${stock.stockVersion}.`
-    : `Enter ${stock.stockVersion} for an exact copy of the original file.`;
-  build.textContent = hasMods ? "Patch firmware" : "Repack firmware";
+  versionHelp.textContent = isStock
+    ? `Enter ${stock.stockVersion} for an exact copy of the original file.`
+    : `Choose a version that differs from stock v${stock.stockVersion}.`;
+  build.textContent = isStock ? "Repack firmware" : "Patch firmware";
   get("input-summary").textContent = input ? `Verified v${stock.stockVersion}` : checking ? "Verifying…" : "Awaiting file";
+  get("build-summary").textContent = chosen ? chosen.title : "—";
+  if (chosen && (chosen.alwaysOn.length || chosen.toggleable.length)) {
+    renderFeatureList(alwaysOnList, chosen.alwaysOn);
+    renderFeatureList(toggleableList, chosen.toggleable);
+    buildDetails.hidden = false;
+  } else {
+    buildDetails.hidden = true;
+  }
   version.setAttribute("aria-invalid", String(invalid));
   build.disabled = !input || invalid || activeWorker !== null;
   if (!downloadUrl && !activeWorker) {
     if (badFormat) status("Enter a version like 1.15.", "error");
     else if (sameVersion) status("Choose a different output version for the patched update.", "error");
     else if (!input) status("Choose an original firmware file.");
-    else status(hasMods ? `Ready to apply ${selections.length} ${selections.length === 1 ? "modification" : "modifications"}.` : "Ready to repack stock firmware.");
+    else status(isStock ? "Ready to repack stock firmware." : `Ready to build ${chosen.title}.`);
   }
 }
 
@@ -148,7 +180,7 @@ function optionsChanged() {
 }
 
 version.addEventListener("input", optionsChanged);
-for (const box of modBoxes) box.addEventListener("change", optionsChanged);
+buildOptions.addEventListener("change", optionsChanged);
 
 function offerDownload(output, label, patched) {
   downloadUrl = URL.createObjectURL(new Blob([output], { type: "application/octet-stream" }));
@@ -162,9 +194,9 @@ function offerDownload(output, label, patched) {
 
 build.addEventListener("click", () => {
   const label = version.value;
-  const selections = selectedMods();
+  const buildId = selectedBuildId();
   if (build.disabled || !input) return;
-  if (!selections.length) {
+  if (buildId === "stock") {
     offerDownload(repackStock(input, label), label, false);
     return;
   }
@@ -190,7 +222,7 @@ build.addEventListener("click", () => {
     if (data.type === "error") finish(data.message);
   });
   worker.addEventListener("error", () => finish("The patching engine could not load. Try again."));
-  worker.postMessage({ input, selections, version: label });
+  worker.postMessage({ input, buildId, version: label });
 });
 
 renderControls();

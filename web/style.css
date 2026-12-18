@@ -192,3 +192,20 @@ footer { margin: 30px 0 22px; color: var(--muted); font-size: .8125rem; }
   .dropzone { display: grid; grid-template-columns: auto minmax(0, 1fr); padding: 12px; }
   .dropzone .button { grid-column: 2; justify-self: start; }
 }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+#builds { border: 0; padding: 0; margin: 0; }
+.build-list { display: grid; gap: 10px; }
+.build-card { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border: 1px solid var(--line, #2f3338); border-radius: 10px; cursor: pointer; background: rgba(255,255,255,0.02); }
+.build-card:has(input:checked) { border-color: #ffb455; background: rgba(255,180,85,0.07); }
+.build-card input { margin-top: 3px; accent-color: #ffb455; }
+.build-copy { display: grid; gap: 4px; }
+.build-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.build-desc { margin: 0; font-size: 0.9rem; opacity: 0.8; }
+.badge { font-size: 0.72rem; padding: 2px 7px; border-radius: 999px; border: 1px solid currentColor; opacity: 0.85; }
+.badge[data-kind="stable"] { color: #67d894; }
+.badge[data-kind="experimental"] { color: #ffb455; }
+.badge[data-kind="stock"] { color: #9ea5ad; }
+.build-details { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line, #2f3338); }
+.feature-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.feature-columns ul { margin: 6px 0 0; padding-left: 18px; font-size: 0.88rem; opacity: 0.88; display: grid; gap: 4px; }
