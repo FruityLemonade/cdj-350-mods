@@ -14,9 +14,11 @@ CDJ-350 during USB playback in the [emulator](https://github.com/FruityLemonade/
 ## Quick start: build an update in the browser
 
 1. Get the CDJ-350 v1.14 update from [AlphaTheta's firmware downloads](https://pioneer-support.zendesk.com/hc/en-us/articles/11949537649305-Firmware) and extract `C350MAIN.UPD`.
-2. Choose the original file in the patcher. It checks the official SHA-256 and works on your local copy in the browser.
-3. Choose **Standard build** (hardware-tested), **Experimental build** (adds the newer ports below, statically validated and awaiting hardware testing), or **Stock v1.14 repack**. Standard and Experimental require an output version that differs from `1.14` (default `1.15`). For a byte-for-byte stock copy, choose **Stock v1.14 repack** and enter `1.14`.
-4. Select **Patch firmware** or **Repack firmware**, then download `C350MAIN.UPD`.
+2. Choose the **Standard build** (tested on a real deck) or the **Experimental build** (adds the newer ports below, which have only run in the emulator).
+3. Add the original file. The patcher checks the official SHA-256 and works on your copy in the browser.
+4. Patch it, download the new `C350MAIN.UPD` and install it. The page shows how.
+
+The update carries the number of its build, now `1.20` for Standard and `1.21` for Experimental. The deck skips an update with the number it already runs.
 
 Keep the original update and use the [official CDJ-350 update guide](https://downloads.support.alphatheta.com/firmwares/dj-players/CDJ-350/CDJ-350_update_guide_en.pdf) for the deck's update procedure.
 
@@ -32,11 +34,11 @@ All of these have been tested on a real CDJ-350:
 - **Played markers and track sort**: tracks played for over 20 seconds get a `*` in the USB browser, and `TRACK` lists by BPM or key (`UTILITY` > `SORT`: DEFAULT / BPM / KEY, saved).
 - **BPM up to 999**: beat grids above 180 BPM keep their real tempo instead of `180.0`, and the `BPM LOCK` master BPM goes up to 999.
 
-### Experimental build (statically validated, not yet hardware tested)
+### Experimental build (not yet hardware tested)
 
 Includes everything in **Standard build** plus:
 
-- **exFAT USB sticks**: mount, browse, rekordbox database, playback, and saving settings on exFAT drives (service-mode firmware updates still require FAT32).
+- **exFAT USB sticks (don't use yet)**: the same code froze a CDJ-850 when a stick was inserted, and the fix isn't in this build yet. Mount, browse, rekordbox database, playback, and saving settings on exFAT drives (service-mode firmware updates still require FAT32).
 - **[USBdjLink](https://github.com/FruityLemonade/USBdjLink) (core)**: hold `USB` + `PC` to mount a computer's rekordbox export over the rear USB-B port with a 2-row FL drive list (core link only; no dot-matrix phase meter or `BEAT SELECT` sync combos).
 - **WIDE tempo on USB**: `TEMPO` cycles `±6%` → `±10%` → `±16%` → `WIDE` (`±100%`) on USB tracks using the CD step table and overflow-safe pitch multiplier.
 - **Loop resize**: while a USB loop plays, `LOOP DIVIDE -` / `+` halves or doubles the active loop (rekordbox grid aware, `1/16` beat up to `32` beats, or frame halving/doubling off grid) without resetting to Loop-In when the playhead is before the new out.
@@ -48,11 +50,11 @@ Includes everything in **Standard build** plus:
   - **`cached_decode_buf`**: uses the cached alias of the USB decode buffer (`0x0DFE0000`) instead of uncached SDRAM (`0x2DFE0000`).
   - **`pcm_zero_copy`**: skips the staging buffer copy at 44.1 kHz.
 
-### Stock v1.14 repack
-
-No modifications. Repacks the official `C350MAIN.UPD` with your chosen version label (e.g. for rollback).
-
 To reach the new `UTILITY` items, hold `DISPLAY/UTILITY` and turn past `Ver`.
+
+### Going back to stock
+
+Install Pioneer's original v1.14 `C350MAIN.UPD` the same way. There is nothing to patch or relabel.
 
 ## Related projects
 
@@ -79,15 +81,25 @@ python3 -m http.server --directory dist
 ```
 
 The build packages the two compiled mod payloads (Standard and Experimental) and the patch and validation tools. No firmware file is needed to build the site. The browser worker
-loads Pyodide for the patch engine. The stock repacker runs directly in JavaScript.
+loads Pyodide for the patch engine.
+
+The page has the same look as the [CDJ-850 patcher](https://github.com/FruityLemonade/cdj-850-mods/tree/main/web), with its own accent colour: `--lit` in `web/style.css`. The builds and the feature list it shows are in `patcher.py`.
 
 The mod source for both decks lives in
 [CDJ-850 Mods](https://github.com/FruityLemonade/cdj-850-mods).
 `python3 sync_vendor.py path/to/cdj-850-mods` copies its `mods/` and its
-vendored emulator tools into `vendor/`. GitHub Actions runs that sync for every
-build and checks every hour, publishing the static site to GitHub Pages when
-the synced files change. It does not commit them; refresh the committed
-`vendor/` with a pull request.
+vendored emulator tools into `vendor/`. The site is built from that committed copy: a change
+to a mod reaches visitors only with a pull request here that syncs `vendor/`.
 [`vendor/UPSTREAM`](vendor/UPSTREAM) records the cdj-850-mods commit used. The [CDJ-350 firmware notes](https://github.com/FruityLemonade/cdj-850-emulator/blob/main/docs/cdj350.md) cover the mod behavior and test status.
+
+### Releasing a build
+
+Merging to `main` publishes the site. When the mods in a build change, raise its `version` (and `versionLine`) in `BUILDS` in `patcher.py` to a number no release has used. Otherwise decks that already run that number skip the update.
+
+### Patch counter
+
+The page shows how many firmwares it has patched since the new patcher launched. The browser sends an empty request without cookies or firmware data. The counter is a Cloudflare Worker at `https://cdj350-patch-counter.cdj850-patcher.workers.dev/patches`.
+
+After a change in `counter/`, run `npx wrangler deploy --config counter/wrangler.toml` from the repository root with the Cloudflare account that runs the CDJ-850 counter. If the address ever changes, update it in `.github/workflows/pages.yml`, or set the GitHub Actions variable `PATCH_COUNTER_URL`.
 
 Derived from [CDJ-850 Mods](https://github.com/FruityLemonade/cdj-850-mods). Licensed under GPL-2.0-or-later.

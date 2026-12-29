@@ -68,7 +68,7 @@ def main():
         mod = Path("mods") / name
         if ((VENDOR / mod / MODEL / "patch.py").is_file()
                 and not (upstream / TREES["mods"] / name / MODEL / "patch.py").is_file()):
-            # Scheduled sync can follow a main branch that predates this port.
+            # The upstream copy can predate this port.
             print(f"::notice title=Vendor sync deferred::Upstream does not have the offered {MODEL} {name} port yet.")
             print("unchanged")
             return
