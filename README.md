@@ -98,7 +98,7 @@ Merging to `main` publishes the site. When the mods in a build change, raise its
 
 ### Patch counter
 
-The page shows how many firmwares it has patched since the new patcher launched. The browser sends an empty request without cookies or firmware data. The counter is a Cloudflare Worker at `https://cdj350-patch-counter.cdj850-patcher.workers.dev/patches`.
+The page shows how many CDJ-350 and CDJ-850 firmwares the two patchers have made, added together. Each patcher raises only its own counter and reads the other. The browser sends an empty request without cookies or firmware data. The counter is a Cloudflare Worker at `https://cdj350-patch-counter.cdj850-patcher.workers.dev/patches`.
 
 After a change in `counter/`, run `npx wrangler deploy --config counter/wrangler.toml` from the repository root with the Cloudflare account that runs the CDJ-850 counter. If the address ever changes, update it in `.github/workflows/pages.yml`, or set the GitHub Actions variable `PATCH_COUNTER_URL`.
 
