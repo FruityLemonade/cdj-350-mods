@@ -29,7 +29,7 @@ OFFERED = {
     "flac", "quant_loops", "info_order", "browse", "bpm999",
     "version_display", "wav_swap_half", "cached_decode_buf",
     "pcm_zero_copy", "hires", "exfat", "usbb_link", "tempo_wide",
-    "loop_resize", "beat_jump",
+    "loop_resize", "beat_jump", "waveform",
 }
 NOT_OFFERED = OFFERED | {"loader", "payload", "players", "bpm_probe", "dsp_probe", "payload_demo"}
 

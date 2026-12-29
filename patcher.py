@@ -30,6 +30,7 @@ EXPERIMENTAL = (
     "tempo_wide",
     "loop_resize",
     "beat_jump",
+    "waveform",
 )
 
 PROVEN_ALWAYS_ON = [
@@ -52,6 +53,7 @@ EXPERIMENTAL_ALWAYS_ON = [
     "WIDE tempo (±100%) on USB (TEMPO cycles ±6 -> ±10 -> ±16 -> WIDE)",
     "Loop resize (LOOP DIVIDE - / + halves / doubles active USB loop, up to 32 beats)",
     "Beat Jump & Loop Move (BPM LOCK + SEARCH -/+, size: BPM LOCK + LOOP DIVIDE -/+ or UTILITY)",
+    "Scrolling waveform under the title (INFO rotary past the phase meter: close, mid, medium zoom)",
 ]
 
 BUILDS = {
@@ -70,7 +72,7 @@ BUILDS = {
         "badge": "Experimental",
         "description": (
             "Everything in Standard plus exFAT USB support, 96/88.2 kHz WAV/AIFF, "
-            "version display, and USB audio decode optimizations."
+            "version display, a scrolling waveform, and USB audio decode optimizations."
         ),
         "alwaysOn": PROVEN_ALWAYS_ON + EXPERIMENTAL_ALWAYS_ON,
         "toggleable": PROVEN_TOGGLEABLE,

@@ -41,6 +41,7 @@ Includes everything in **Standard build** plus:
 - **WIDE tempo on USB**: `TEMPO` cycles `±6%` → `±10%` → `±16%` → `WIDE` (`±100%`) on USB tracks using the CD step table and overflow-safe pitch multiplier.
 - **Loop resize**: while a USB loop plays, `LOOP DIVIDE -` / `+` halves or doubles the active loop (rekordbox grid aware, `1/16` beat up to `32` beats, or frame halving/doubling off grid) without resetting to Loop-In when the playhead is before the new out.
 - **Beat Jump & Loop Move**: hold `BPM LOCK` + `SEARCH +` / `-` to jump forward/back by `N` beats on the rekordbox grid (or move an active loop), keeping position inside the beat. Hold `BPM LOCK` + `LOOP DIVIDE +` / `-` (or use `UTILITY` > `JUMP SIZE`) to pick `1 / 2 / 4 / 8 / 16 / 32` beats. A plain `BPM LOCK` tap still toggles BPM Lock.
+- **Scrolling waveform**: turn the INFO rotary clockwise past the phase meter to replace the second text row with a bar waveform of the playing track, title above it. Further clicks zoom out: 2.6 s, 5.2 s, then 10.4 s across the row. The dark column at one third is the playhead. Works for USB and CD.
 - **96 / 88.2 kHz WAV/AIFF playback**: halfband decimation by 2 before the stock path to 44.1 kHz, plus browser tag reading for rates from 48 kHz up.
 - **Version display**: `UTILITY` > `Ver` shows `V<custom> (1.14)`.
 - **USB audio decode optimizations**:
