@@ -2,4 +2,5 @@
 __pycache__/
 .DS_Store
 .wrangler/
-/upstream/
+tools/sh-elf/
+tools/src/

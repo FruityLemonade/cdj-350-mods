@@ -62,8 +62,8 @@ All four live under [github.com/FruityLemonade](https://github.com/FruityLemonad
 
 | Project | What it is |
 |---|---|
-| [cdj-850-mods](https://github.com/FruityLemonade/cdj-850-mods) | Mod sources for the CDJ-850 and CDJ-350, plus the [CDJ-850 browser patcher](https://fruitylemonade.github.io/cdj-850-mods/). |
-| [cdj-350-mods](https://github.com/FruityLemonade/cdj-350-mods) | This project: the CDJ-350 browser patcher. Mods are synced from cdj-850-mods. |
+| [cdj-850-mods](https://github.com/FruityLemonade/cdj-850-mods) | Mod sources for the CDJ-850 and the [CDJ-850 browser patcher](https://fruitylemonade.github.io/cdj-850-mods/). |
+| [cdj-350-mods](https://github.com/FruityLemonade/cdj-350-mods) | This project: the CDJ-350 mods and their browser patcher. |
 | [cdj-850-emulator](https://github.com/FruityLemonade/cdj-850-emulator) | QEMU-based emulator of the CDJ-850, CDJ-350 and CDJ-400. It contains no mods and finds them via `CDJ_MODS` or `../cdj-850-mods`. |
 | [USBdjLink](https://github.com/FruityLemonade/USBdjLink) | A Rust app (`cdj850-bridge`) for macOS, Linux and Windows. With the `usbb_link` firmware mod, a CDJ-850 (or a CDJ-350 on the experimental build) connected by its rear USB-B port can browse and play rekordbox exports served by the computer. Experimental. |
 
@@ -71,12 +71,10 @@ All four live under [github.com/FruityLemonade](https://github.com/FruityLemonad
 
 ### Build the site locally
 
-Build the SH-2A toolchain with `tools/sh_elf_toolchain.sh` from
-[CDJ-850 Mods](https://github.com/FruityLemonade/cdj-850-mods). Point the
-website build at its `sh-elf-` prefix.
+Build the SH-2A toolchain once with `tools/sh_elf_toolchain.sh`. It installs into `tools/sh-elf`, where the build finds it; `CDJ850_SH_ELF` can point to another one.
 
 ```sh
-CDJ850_SH_ELF=/path/to/tools/sh-elf/bin/sh-elf- python3 build.py
+python3 build.py
 python3 -m http.server --directory dist
 ```
 
@@ -85,12 +83,24 @@ loads Pyodide for the patch engine.
 
 The page has the same look as the [CDJ-850 patcher](https://github.com/FruityLemonade/cdj-850-mods/tree/main/web), with its own accent colour: `--lit` in `web/style.css`. The builds and the feature list it shows are in `patcher.py`.
 
-The mod source for both decks lives in
-[CDJ-850 Mods](https://github.com/FruityLemonade/cdj-850-mods).
-`python3 sync_vendor.py path/to/cdj-850-mods` copies its `mods/` and its
-vendored emulator tools into `vendor/`. The site is built from that committed copy: a change
-to a mod reaches visitors only with a pull request here that syncs `vendor/`.
-[`vendor/UPSTREAM`](vendor/UPSTREAM) records the cdj-850-mods commit used. The [CDJ-350 firmware notes](https://github.com/FruityLemonade/cdj-850-emulator/blob/main/docs/cdj350.md) cover the mod behavior and test status.
+### Where things are
+
+- `mods/`: one folder per mod, with its CDJ-350 patch in `cdj350/`, plus the patching framework, the loader and the shared payload code. Some mod READMEs also describe the CDJ-850 version.
+- `vendor/`: tools copied from the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). `python3 sync_vendor.py path/to/cdj-850-emulator` updates them, and `vendor/UPSTREAM` names the commit they came from.
+- `tests/`: see below.
+
+The mods started out in [CDJ-850 Mods](https://github.com/FruityLemonade/cdj-850-mods) and are developed here on their own since December 2026. A fix there doesn't arrive here by itself: if it touches code both decks use, such as the exFAT and FLAC cores, port it by hand.
+
+The [CDJ-350 firmware notes](https://github.com/FruityLemonade/cdj-850-emulator/blob/main/docs/cdj350.md) cover the mod behavior and test status.
+
+### Tests
+
+```sh
+python3 -m pip install -r requirements-dev.txt
+python3 -m pytest tests
+```
+
+Tests that need the stock firmware, the toolchain or the emulator skip. To run them, set `CDJ_EMULATOR` to an emulator checkout with its QEMU build, `extract/` images and `tools/baken`. To run these mods in the emulator, start it with `CDJ_MODS` set to this folder.
 
 ### Releasing a build
 

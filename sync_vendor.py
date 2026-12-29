@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Refresh the shared tools and check for CDJ-350 firmware mods.
+"""Replace vendor/ with the emulator code this repo still copies.
 
-    python3 sync_vendor.py path/to/cdj-850-mods
+    python3 sync_vendor.py path/to/cdj-850-emulator
 
-Copies mods/ from a cdj-850-mods checkout, which holds the mod source for
-both decks, and launcher/, models/ and scripts/firmware/ from its vendor/
-copy of the emulator (documentation and tests left out). Records the
-cdj-850-mods commit in vendor/UPSTREAM and reports new CDJ-350 ports for
-review. Prints "changed" or "unchanged"; a commit that leaves the copied
-files as they are keeps the old vendor/UPSTREAM and counts as unchanged.
+Copies launcher/, models/ and scripts/firmware/ (documentation and tests left
+out), records the emulator commit in vendor/UPSTREAM, and reports CDJ-350
+mods in mods/ (this repo's own sources) that the patcher does not offer yet.
+Prints "changed" or "unchanged";
+an emulator commit that leaves the copied files as they are keeps the old
+vendor/UPSTREAM and counts as unchanged.
 """
 import shutil
 import subprocess
@@ -18,20 +18,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 VENDOR = ROOT / "vendor"
-# Where each vendored tree lives in a cdj-850-mods checkout.
-TREES = {"launcher": "vendor/launcher", "models": "vendor/models",
-         "mods": "mods", "scripts/firmware": "vendor/scripts/firmware"}
-SKIP_NAMES = {"Makefile", "__pycache__", ".DS_Store", "build"}
+TREES = ("launcher", "models", "scripts/firmware")
+SKIP_NAMES = {"Makefile", "__pycache__", ".DS_Store"}
 SKIP_SUFFIXES = {".md", ".pyc"}
-MODEL = "cdj350"
-# Support code and developer tools need no review as user-selectable mods.
-OFFERED = {
-    "flac", "quant_loops", "info_order", "browse", "bpm999",
-    "version_display", "wav_swap_half", "cached_decode_buf",
-    "pcm_zero_copy", "hires", "exfat", "usbb_link", "tempo_wide",
-    "loop_resize", "beat_jump",
-}
-NOT_OFFERED = OFFERED | {"loader", "payload", "players", "bpm_probe", "dsp_probe", "payload_demo"}
+# Mod folders that are support code or developer tools, never offered on the site.
+NOT_OFFERED = {"loader", "payload", "players"}
 
 
 def wanted(path):
@@ -44,7 +35,8 @@ def snapshot(base):
     if not base.exists():
         return {}
     return {p.relative_to(base).as_posix(): p.read_bytes()
-            for p in sorted(base.rglob("*")) if p.is_file()}
+            for p in sorted(base.rglob("*"))
+            if p.is_file() and all(wanted(Path(part)) for part in p.relative_to(base).parts)}
 
 
 def mod_models(conf):
@@ -58,29 +50,20 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     upstream = Path(sys.argv[1]).resolve()
-    for source in TREES.values():
-        if not (upstream / source).is_dir():
-            sys.exit(f"{upstream} has no {source}/; is it a cdj-850-mods checkout?")
+    for tree in TREES:
+        if not (upstream / tree).is_dir():
+            sys.exit(f"{upstream} has no {tree}/; is it a cdj-850-emulator checkout?")
     commit = subprocess.run(["git", "-C", str(upstream), "rev-parse", "HEAD"],
                             check=True, capture_output=True, text=True).stdout.strip()
-
-    for name in OFFERED:
-        mod = Path("mods") / name
-        if ((VENDOR / mod / MODEL / "patch.py").is_file()
-                and not (upstream / TREES["mods"] / name / MODEL / "patch.py").is_file()):
-            # The upstream copy can predate this port.
-            print(f"::notice title=Vendor sync deferred::Upstream does not have the offered {MODEL} {name} port yet.")
-            print("unchanged")
-            return
 
     before = snapshot(VENDOR)
     recorded = before.pop("UPSTREAM", None)
     shutil.rmtree(VENDOR, ignore_errors=True)
-    for tree, origin in TREES.items():
-        for source in sorted((upstream / origin).rglob("*")):
-            relative = source.relative_to(upstream / origin)
+    for tree in TREES:
+        for source in sorted((upstream / tree).rglob("*")):
+            relative = source.relative_to(upstream)
             if source.is_file() and all(wanted(Path(part)) for part in relative.parts):
-                target = VENDOR / tree / relative
+                target = VENDOR / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, target)
     changed = before != snapshot(VENDOR)
@@ -89,12 +72,15 @@ def main():
     else:
         (VENDOR / "UPSTREAM").write_bytes(recorded)
 
-    for conf in sorted((VENDOR / "mods").glob("*/mod.conf")):
+    sys.dont_write_bytecode = True
+    sys.path[:0] = [str(ROOT), str(VENDOR), str(ROOT / "mods"), str(VENDOR / "scripts/firmware")]
+    import patcher  # noqa: E402  (vendor/ must be in place first)
+    offered = set(patcher.MODS) | NOT_OFFERED
+    for conf in sorted((ROOT / "mods").glob("*/mod.conf")):
         name = conf.parent.name
-        if (name not in NOT_OFFERED and MODEL in mod_models(conf)
-                and (conf.parent / MODEL / "patch.py").is_file()):
-            print(f"::warning title=CDJ-350 mod available::{name} has a CDJ-350 implementation. "
-                  "Review CDJ-350 repacking and validation before offering it on the patcher.")
+        if patcher.MODEL in mod_models(conf) and name not in offered:
+            print(f"::warning title=New CDJ-350 mod::{name} is in mods/ but not offered "
+                  f"by the patcher. Add it to BUILDS in patcher.py (or NOT_OFFERED in sync_vendor.py).")
 
     print("changed" if changed or recorded is None else "unchanged")
 
