@@ -30,7 +30,10 @@
         <p class="counter" id="patch-count" hidden><strong id="patch-total"></strong> <span id="patch-unit"></span></p>
         <p class="now-playing">On the display: Rick Astley, “Never Gonna Give You Up”. The waveform is still in development and isn't in these builds yet.</p>
       </div>
-      <img class="hero-deck" src="__ASSET_PATH__/deck.webp" width="960" height="1259" alt="CDJ-350 seen from above, playing Never Gonna Give You Up with a waveform under the title">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/deck.webp">
+        <img class="hero-deck" src="__ASSET_PATH__/deck-playing.webp" width="960" height="1259" alt="CDJ-350 seen from above, playing Never Gonna Give You Up with a waveform under the title">
+      </picture>
     </div>
   </header>
 
