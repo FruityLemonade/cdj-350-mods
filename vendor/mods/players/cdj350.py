@@ -45,4 +45,6 @@ GATED_BOOT_POOLS = frozenset((
     0x0C0F92CC, 0x0C0F92D4, 0x0C0F92DC, 0x0C0F94D0, 0x0C0F94F4,
     # usbb_link USB-B IRQ and FL text copy words (service-mode updates run stock)
     0x0C0F6304, 0x0C06901C,
+    # c350_ui messages: the display pass's word for the panel packer (read at 0x0C0653C0)
+    0x0C0654F4,
 ))
