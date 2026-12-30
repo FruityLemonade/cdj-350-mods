@@ -17,12 +17,15 @@
  *   waveform_info_scroll the INFO rotary (shared c350_info.c): clockwise past
  *                        the phase meter come the views CLOSE, MID and MEDIUM.
  *
- * Levels come from the 2400-sector PCM ring. Only slots between the oldest
+ * Analysed USB tracks are drawn from rekordbox's detailed waveform (wave_ext.c,
+ * ANLZ0000.EXT). Without one, and until it is read, the levels come from the
+ * 2400-sector PCM ring. Only slots between the oldest
  * kept sector and the write index are read: the decoder writes a slot's label,
  * then its audio, and moves the write index last (0x0C0B4B08), so those slots
  * are complete. A level is cached by the (track, frame) label of its slot.
  */
 #include "c350_info.h"
+#include "wave_ext.h"
 
 #define WF_CELLS            13u
 #define WF_CELL_COLS        5u
@@ -51,11 +54,13 @@
 #define WF_REF_MIN          24u         /* ... lowered to at most about -12 dBFS */
 #define WF_REF_SECTORS      150u        /* sounding sectors measured before lowering it */
 #define WF_KEY_VALID        0x80000000u
+#define WF_QUIET_2_DOTS     12u         /* -30 dBFS: 2 dots where the analysis has height 0 */
 
 volatile u32 waveform_on = 1;
 volatile u32 waveform_view;
 volatile u32 waveform_renders;          /* evidence: columns rendered */
 volatile u32 waveform_scans;            /* evidence: sectors measured */
+volatile u32 waveform_ext_renders;      /* evidence: columns drawn from the analysis */
 
 static u32 wf_slot_key[C350_PCM_RING_SLOTS];
 static u8 wf_slot_level[C350_PCM_RING_SLOTS];
@@ -69,7 +74,7 @@ typedef struct {
 static wf_track wf_cur;
 
 typedef struct {
-    u32 view, bin, write, oldest, ref;
+    u32 view, bin, write, oldest, ref, ext;
 } wf_inputs;
 static wf_inputs wf_last;
 static u32 wf_reuse;                    /* passes left that may keep wf_cols */
@@ -185,9 +190,10 @@ static s32 wf_ring_dist(u32 from, u32 to)
     return d < 0 ? d + (s32)C350_PCM_RING_SLOTS : d;
 }
 
-/* One column: the `step` frames from f0. 0 = none of them is buffered.
+/* One column: the `step` frames from f0. Returns how many of them are buffered,
+ * with their highest level and the sum of the levels.
  * *budget: how many sectors may still be measured in this pass. */
-static u32 wf_column(const wf_ring *r, s32 f0, s32 step, s32 read_frame, u32 ref, u32 *budget)
+static u32 wf_levels(const wf_ring *r, s32 f0, s32 step, s32 read_frame, u32 *budget, u32 *top, u32 *total)
 {
     s32 ahead = wf_ring_dist(r->read, r->write), behind = wf_ring_dist(r->oldest, r->read);
     u32 n = 0, sum = 0, max = 0, level;
@@ -226,6 +232,16 @@ static u32 wf_column(const wf_ring *r, s32 f0, s32 step, s32 read_frame, u32 ref
         if (level > max)
             max = level;
     }
+    *top = max;
+    *total = sum;
+    return n;
+}
+
+/* Dots of a column from the audio; 0 = none of it is buffered. */
+static u32 wf_column(const wf_ring *r, s32 f0, s32 step, s32 read_frame, u32 ref, u32 *budget)
+{
+    u32 max, sum, n = wf_levels(r, f0, step, read_frame, budget, &max, &sum);
+
     if (n == 0)
         return 0;
     /* wider columns lean towards the mean, or every one holds a kick */
@@ -234,6 +250,39 @@ static u32 wf_column(const wf_ring *r, s32 f0, s32 step, s32 read_frame, u32 ref
     else if (step == 12)
         max = (max + sum * 2u / n) / 3u;
     return waveform_dots(max, ref);
+}
+
+/* Dots of a column from rekordbox's detailed waveform. Its lowest step starts
+ * 15 dB below the track's peak, so a quiet intro has height 0 like a silent gap:
+ * there the buffered audio tells the two apart (1 or 2 dots). */
+static u32 wf_ext_column(const wf_ring *r, s32 f0, s32 step, s32 read_frame, u32 *budget)
+{
+    u32 top = 0, sum = 0, audible = 0, h, max;
+    s32 f;
+
+    for (f = f0; f < f0 + step; f++) {
+        u32 v = f >= 0 ? waveform_ext_frame((u32)f) : 0u;
+
+        audible |= v & WF_EXT_AUDIBLE;
+        v &= 31u;
+        sum += v;
+        if (v > top)
+            top = v;
+    }
+    h = top;
+    if (step == 6)
+        h = (top * 2u + sum / 6u + 1u) / 3u;
+    else if (step == 12)
+        h = (top + sum * 2u / 12u + 1u) / 3u;
+    if (h != 0)
+        return waveform_ext_bar[h];
+    if (top != 0)
+        return 2;
+    if (audible == 0)
+        return 0;
+    if (wf_levels(r, f0, step, read_frame, budget, &max, &sum) == 0)
+        return 1;
+    return max == 0 ? 0u : max < WF_QUIET_2_DOTS ? 1u : 2u;
 }
 
 static void wf_render(u32 view)
@@ -265,15 +314,22 @@ static void wf_render(u32 view)
     in.write = ring.write;
     in.oldest = ring.oldest;
     in.ref = wf_reference();
+    in.ext = waveform_ext_ready((int)t.track) ? waveform_ext_gen | 0x80000000u : 0u;
     if (wf_reuse && in.view == wf_last.view && in.bin == wf_last.bin && in.write == wf_last.write &&
-        in.oldest == wf_last.oldest && in.ref == wf_last.ref) {
+        in.oldest == wf_last.oldest && in.ref == wf_last.ref && in.ext == wf_last.ext) {
         wf_reuse--;
         return;
     }
     wf_last = in;
     read_frame = (s32)c350_ring_sector_to_frame((int)ring.read);
-    for (col = 0; col < WF_COLS; col++)
-        wf_cols[col] = (u8)wf_column(&ring, ((s32)in.bin + col - WF_PLAYHEAD) * step, step, read_frame, in.ref, &budget);
+    for (col = 0; col < WF_COLS; col++) {
+        s32 f0 = ((s32)in.bin + col - WF_PLAYHEAD) * step;
+
+        wf_cols[col] = (u8)(in.ext ? wf_ext_column(&ring, f0, step, read_frame, &budget)
+                                   : wf_column(&ring, f0, step, read_frame, in.ref, &budget));
+    }
+    if (in.ext)
+        waveform_ext_renders++;
     wf_reuse = budget ? WF_REUSE_PASSES : 0;
     waveform_renders++;
 }
@@ -299,7 +355,8 @@ static int wf_text_blank(const volatile u8 *text)
     return 1;
 }
 
-/* Columns of 0..7 dots to 13 cells; the playhead column is drawn inverted. */
+/* Columns of 0..7 dots to 13 cells. The playhead is a line over the whole
+ * height; the columns beside it stay dark, so that it stands apart from the bars. */
 static void wf_draw_columns(volatile u8 *cells)
 {
     u32 cell, c, row, bit;
@@ -311,7 +368,9 @@ static void wf_draw_columns(volatile u8 *cells)
             u32 col = cell * WF_CELL_COLS + c, dots = (1u << wf_cols[col]) - 1u;
 
             if (col == WF_PLAYHEAD)
-                dots ^= (1u << WF_ROWS) - 1u;
+                dots = (1u << WF_ROWS) - 1u;
+            else if (col + 1u == WF_PLAYHEAD || col == WF_PLAYHEAD + 1u)
+                dots = 0;
             for (row = 0; row < WF_ROWS; row++) {
                 if (dots & (1u << row)) {
                     bit = row * WF_CELL_COLS + (WF_CELL_COLS - 1u - c);

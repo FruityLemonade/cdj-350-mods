@@ -29,6 +29,7 @@ typedef signed int s32;
 /* ---- Player, transport ---- */
 #define C350_IS_USB_MODE        C350_U8(0x0CD48D0E)  /* 1 = USB/data mode, 0 = CD */
 #define C350_SOURCE_INDEX       C350_U8(0x0CD48D06)  /* active source (0 = disc, 2 = USB) */
+#define C350_USB_MOUNTED        C350_U8(0x0CD48C2A)  /* 1 while a USB stick is mounted [emu] */
 #define C350_PLAYER_STATE_BASE  0x0CD48D11           /* + source index */
 #define C350_PLAYER_STATE       C350_U8(C350_PLAYER_STATE_BASE + C350_SOURCE_INDEX)
 #define C350_STATE_PLAYING      3
