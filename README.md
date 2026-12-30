@@ -18,7 +18,7 @@ CDJ-350 during USB playback in the [emulator](https://github.com/FruityLemonade/
 3. Add the original file. The patcher checks the official SHA-256 and works on your copy in the browser.
 4. Patch it, download the new `C350MAIN.UPD` and install it. The page shows how, and gives you a cheat sheet with the buttons.
 
-The update carries the number of its build, now `1.28` for Standard and `1.30` for Experimental (see [CHANGELOG.md](CHANGELOG.md)). The deck skips an update with the number it already runs.
+The update carries the number of its build, now `1.33` for Standard and `1.34` for Experimental (see [CHANGELOG.md](CHANGELOG.md)). The deck skips an update with the number it already runs.
 
 Keep the original update and use the [official CDJ-350 update guide](https://downloads.support.alphatheta.com/firmwares/dj-players/CDJ-350/CDJ-350_update_guide_en.pdf) for the deck's update procedure.
 
@@ -45,7 +45,7 @@ All of these have been tested on a real CDJ-350 (note: since 1.22 the Standard b
 
 Includes everything in **Standard build** plus mods that have not yet been tested on a real CDJ-350:
 
-- **BPM, key and match marks in track lists**: with `SORT` on BPM or KEY, USB track lists show that value before each title (`128 Title`, `8A Title`). `=` marks a key that fits the loaded track, `:` a BPM within 6 % of the one playing, `+` both. Played tracks get a filled star instead of `*`, and KEY sorts around the Camelot wheel. The marks are made when a row is drawn into the list, so they follow a new track or tempo from then on.
+- **BPM and key in track lists**: with `SORT` on BPM or KEY, USB track lists show that value before each title (`128 Title`, `8A Title`). With two decks on USBdjLink, `=` marks the tracks whose key mixes with the master deck's on the Camelot wheel (needs USBdjLink 0.4.1). Played tracks get a filled star instead of `*`, and KEY sorts around the Camelot wheel. The marks go by the key you hear, so with Master Tempo off the tempo counts.
 - **exFAT USB sticks**: mount, browse, rekordbox database, playback, and saving settings on exFAT drives, including sticks with clusters over 64 KB (service-mode firmware updates still require FAT32). Includes the operand-cache freeze fix verified on a real CDJ-850; neither the fix nor >64 KB clusters have been tested on a real CDJ-350 yet.
 - **[USBdjLink](https://github.com/FruityLemonade/USBdjLink) (core)**: hold `USB` + `PC` to mount a computer's rekordbox export over the rear USB-B port with a 2-row FL drive list. `USB` + `PC` again, or holding `USB`, leaves the link. Hold `USB STOP` for 1.5 seconds to eject the drive (Linux bridge only). Needs USBdjLink 0.4.1 or newer.
 - **Tempo and Beat Sync**: with two decks on USBdjLink, `BPM LOCK` + `TEMPO RANGE` turns sync on and off, `BPM LOCK` + `MASTER TEMPO` makes the deck the sync master (its `PC` lamp lights), and the phase meter page shows both decks' beats. `LOCK` is lit in Beat Sync and flashes in Tempo Sync. `BPM LOCK` alone is stock, except while sync is on, when it does nothing. Both decks need this build.
