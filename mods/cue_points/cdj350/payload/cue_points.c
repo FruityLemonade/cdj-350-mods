@@ -395,7 +395,7 @@ static volatile u8 cp_press_play;               /* the deck stood still: press P
 enum { PH_NONE, PH_LOAD, PH_BEAT, PH_DONE, PH_LOOP, PH_END };
 static volatile u8 cp_phase;
 static volatile u8 cp_phase_cue;
-static u32 cp_due, cp_due_from;
+static u32 cp_due, cp_due_ms, cp_due_from;      /* the beat to jump on, in blocks and ms */
 
 static u32 cp_mod(s32 v)
 {
@@ -785,6 +785,7 @@ static u32 cp_next_beat(u32 pos)
     if (lo >= total - first || lo >= 1000u)
         return 0;
     b = CP_BLK(C350_GRID_TIME_MS((int)lo));
+    cp_due_ms = C350_GRID_TIME_MS((int)lo);
     return b - pos <= 1050u ? b : 0;            /* 2 s: slower than 30 BPM is no beat */
 }
 
@@ -795,9 +796,28 @@ static void cp_finish(u32 phase)
     cp_due = 0;
 }
 
-static int cp_slot_jump(u32 slot, u32 target)
+/* Where to land in block pos: as far behind cue i as pos is behind the beat it
+ * waited for. In 1/40 blocks, where a millisecond is 21; what the landing is
+ * rounded by goes into the next one, so jumps in a row stay on the beat. */
+static s32 cp_round;
+
+static u32 cp_landing(u32 i, u32 pos, s32 *left)
 {
-    u32 n = cp_slot[slot].sectors, w, k, sub = target % C350_BLOCKS_PER_FRAME, sr;
+    u32 at;
+
+    *left = 0;
+    if (cp_due == 0)
+        return cp_cue_block(i);
+    at = cue_points_list[i].ms * 21u + pos * 40u + (u32)cp_round - cp_due_ms * 21u;
+    *left = (s32)((at + 20u) % 40u) - 20;
+    return (at + 20u) / 40u;
+}
+
+static int cp_slot_jump(u32 slot, u32 i)
+{
+    s32 left;
+    u32 pos = c350_read_pos(), target = cp_landing(i, pos, &left);
+    u32 n = cp_slot[slot].sectors, w, k, sr;
     u32 off = target / C350_BLOCKS_PER_FRAME - cp_slot[slot].frame;
     u32 ahead = cp_mod((s32)C350_RING_WRITE_INDEX - (s32)C350_RING_READ_INDEX);
 
@@ -813,10 +833,15 @@ static int cp_slot_jump(u32 slot, u32 target)
     for (k = 0; k < n; k++)
         CP_SECTOR_BPM(cp_slot[slot].frame + k, cp_mod((s32)(w + k)));
 
+    /* The copy took a moment, in which the music went on. */
     sr = c350_irq_save();
+    pos = c350_read_pos();
+    target = cp_landing(i, pos, &left);
+    off = target / C350_BLOCKS_PER_FRAME - cp_slot[slot].frame;
     k = cp_mod((s32)(w + off));
     C350_RING_READ_INDEX = (u16)k;
-    C350_PCM_READ_PTR = C350_PCM_RING_BASE + k * C350_PCM_SECTOR_BYTES + sub * C350_PCM_BLOCK_BYTES;
+    C350_PCM_READ_PTR = C350_PCM_RING_BASE + k * C350_PCM_SECTOR_BYTES +
+                        target % C350_BLOCKS_PER_FRAME * C350_PCM_BLOCK_BYTES;
     C350_RING_WRITE_INDEX = (u16)cp_mod((s32)(w + n));
     C350_RING_OLDEST = (u16)w;
     CP_AHEAD = (u16)(n - off);
@@ -824,6 +849,9 @@ static int cp_slot_jump(u32 slot, u32 target)
     CP_RESEEK = 1u;
     C350_FN(0x0C01684E, void, (void))();        /* loop_divide_feed_reset, as c350_ring_jump */
     c350_irq_restore(sr);
+    cp_round = left;
+    cue_points_last_from = pos;
+    cue_points_last_to = target;
     return 1;
 }
 
@@ -869,8 +897,9 @@ static void cp_hush_off(int kept)
 
 static void cp_jump_step(void)
 {
-    u32 i = (u32)cp_req - 1u, st = C350_PLAYER_STATE, block, frame, pos, late = 0, sr, at;
+    u32 i = (u32)cp_req - 1u, st = C350_PLAYER_STATE, frame, pos, sr, at, to;
     int ready, slot;
+    s32 left;
 
     if (i >= cue_points_n) {
         cp_hush_off(1);
@@ -890,8 +919,7 @@ static void cp_jump_step(void)
         }
         return;
     }
-    block = cp_cue_block(i);
-    frame = block / C350_BLOCKS_PER_FRAME;
+    frame = cp_cue_block(i) / C350_BLOCKS_PER_FRAME;
     if (cp_want(frame) == 0) {
         cp_finish(PH_END);
         return;
@@ -923,17 +951,18 @@ static void cp_jump_step(void)
             cp_phase = PH_BEAT;
             if (pos < cp_due)
                 return;
-            late = pos - cp_due;                /* land as much after the cue */
         }
     }
     if (cp_in_ring(frame, cp_want(frame), &at)) {
         sr = c350_irq_save();
         pos = c350_read_pos();
-        if (cp_due)
-            late = pos - cp_due;
-        ready = c350_ring_jump(block + late);
+        to = cp_landing(i, pos, &left);
+        ready = c350_ring_jump(to);
         c350_irq_restore(sr);
         if (ready) {
+            cp_round = left;
+            cue_points_last_from = pos;
+            cue_points_last_to = to;
             cp_hush_off(1);
             cue_points_ring_jumps++;
             goto done;
@@ -947,13 +976,11 @@ static void cp_jump_step(void)
     }
     if (!cp_take_reader())                      /* stop the read-ahead of the old place */
         return;
-    if (!cp_slot_jump((u32)slot, block + late))
+    if (!cp_slot_jump((u32)slot, i))
         return;
     cp_hush_off(0);                             /* the ring's old audio is given up */
     cue_points_slot_jumps++;
 done:
-    cue_points_last_from = pos;
-    cue_points_last_to = block + late;
     cue_points_last_due = cp_due;
     cue_points_last_tick = C350_TICK_MS;
     if (st == C350_STATE_PAUSED_CDJ)
