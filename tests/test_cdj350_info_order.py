@@ -118,6 +118,14 @@ def _mem(p):
     m.add(0x0CD48D0E, b"\x01")
     m.add(0x0CD48500, bytes(0x80))                        # pitch
     m.add(0x0CD48BC0, bytes(0x40))                        # MASTER TEMPO, INFO page
+    m.add(0x0C0D6460, struct.pack(">I", 0x0C0C62F8))      # the player's pitch command
+    _stub(m, 0x0C0C62F8, """
+        mov.l   1f,r1
+        rts
+        mov.w   @r1,r0
+        .align 2
+1:      .long   0x0CD4853E
+""")                                                      # the fader's pitch
     _stub(m, 0x0C06BD38, _ret(0, REC))                    # record_of_track
     _stub(m, 0x0C06C3DC, _ret(1, 0x0F10FF00))             # artist getter (stock)
     _stub(m, 0x0C06C3F8, _ret(2, 0x0F10FF40))             # album getter (stock)
