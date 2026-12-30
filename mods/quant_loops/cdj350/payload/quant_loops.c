@@ -63,16 +63,29 @@ static const char *ql_quant_value(void)
 {
     if (!quant_loops_on)
         return 0;
-    return c350_ui_quantize() ? "ON" : "OFF";
+    return c350_ui_flag(C350_UI_FLAG_QUANT_OFF) ? "OFF" : "ON";
 }
 
 static void ql_quant_select(void)
 {
-    int off = c350_ui_quantize();
+    int off = !c350_ui_flag(C350_UI_FLAG_QUANT_OFF);
 
     c350_ui_set_flag(C350_UI_FLAG_QUANT_OFF, off);
+    c350_ui_quant_armed = 1;
     if (off)
         qb_armed = 0;                /* quantize off: the loop wraps stock from now on */
+}
+
+/* BPM LOCK + LOOP IN (beat_jump's key filter): quantize off and on again
+ * without UTILITY. Not saved, and QUANTIZE OFF in UTILITY wins. */
+void c350_quick_quantize(void)
+{
+    if (!quant_loops_on)
+        return;
+    c350_ui_quant_armed = !c350_ui_quant_armed || c350_ui_flag(C350_UI_FLAG_QUANT_OFF);
+    if (!c350_ui_quantize())
+        qb_armed = 0;
+    c350_ui_flash(c350_ui_quantize() ? "QUANTIZE ON" : "QUANTIZE OFF");
 }
 
 static const c350_ui_utility_item ql_quant_item = {
@@ -86,7 +99,7 @@ static const char *ql_size_value(void)
 {
     u32 d;
 
-    if (!quant_loops_on || !c350_ui_quantize())
+    if (!quant_loops_on || c350_ui_flag(C350_UI_FLAG_QUANT_OFF))
         return 0;
     d = c350_ui_quant_div();
     return d == 4u ? "1/4" : d == 2u ? "1/2" : "1";

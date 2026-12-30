@@ -24,7 +24,8 @@
  *                                 OUT endpoint addresses. A pending request
  *                                 is sent again.
  *   bulk IN  EP5 (0x85)           requests: magic 0x25609513, drive source,
- *                                 type (0 read, 1 write, 2 list), handle,
+ *                                 type (0 read, 1 write, 2 list, 4 eject),
+ *                                 handle,
  *                                 byte offset, length, as one 28-byte packet;
  *                                 a write's data follows in 64-byte packets.
  *   bulk OUT EP4 (0x04)           replies: magic 0x67446698, error, handle,
@@ -41,10 +42,13 @@ enum {
     TIMEOUT_MS = 5000, HOLD_MS = 900, RELEASE_MS = 60,
     MAX_DRIVES = 8, NAME_UNITS = 32,
     DRIVE_BYTES = 4 + NAME_UNITS * 2, LIST_BYTES = 4 + MAX_DRIVES * DRIVE_BYTES,
-    COMPUTER_DRIVE = 1, LIVE_LIST = 1,
+    COMPUTER_DRIVE = 1, LIVE_LIST = 1, CAN_EJECT = 4,
+    /* Stock USB STOP takes about this long on a USB-A stick. */
+    EJECT_HOLD_MS = 1500, EJECT_WAIT_MS = 30000, EJECT_POLL_MS = 100, EJECT_POLLS = 10,
+    NOTICE_MS = 3000, SAFE_NOTICE_MS = 10000,
 };
 
-enum { MOUNTED, OFF, SWITCHING, LIST, MOUNTING, DETACHING, EXITING, SWITCH_VIA_HOST };
+enum { MOUNTED, OFF, SWITCHING, LIST, MOUNTING, DETACHING, EXITING, SWITCH_VIA_HOST, EJECTING };
 
 /* --- MAIN 1.13 --- */
 #define VOL0            ((u8 *)0x0C805098)      /* slot 0 volume, 0x1E4 bytes */
@@ -57,6 +61,7 @@ enum { MOUNTED, OFF, SWITCHING, LIST, MOUNTING, DETACHING, EXITING, SWITCH_VIA_H
 #define USB_MODE        C350_U32(0x0CDC0464)    /* 1 host (USB-A), 2 function (USB-B), 3 paused */
 #define PANEL_SOURCES   C350_U16(0x0CD484A6)    /* w9: USB=1, DISC=2, PC=4 */
 #define PANEL_ENTER     (C350_U16(0x0CD484A0) & 0x0100u)
+#define PANEL_USB_STOP  (C350_U16(0x0CD484A2) & 0x0100u)
 #define ROTARY_NEW      C350_U16(0x0CD48524)    /* as the stock knob handler reads it */
 #define ROTARY_PREV     C350_U16(0x0CD48526)
 #define SELECT_KEYS     C350_U16(0x0CD48520)    /* knob press at bit 8 */
@@ -162,7 +167,12 @@ enum {
 };
 
 enum { REQUEST_MAGIC = 0x25609513, REPLY_MAGIC = 0x67446698, HELLO_MAGIC = 0x55444A4C };
-enum { NBD_READ = 0, NBD_WRITE = 1, GET_DRIVES = 2, EXCHANGE_METADATA = 3 };
+enum { NBD_READ = 0, NBD_WRITE = 1, GET_DRIVES = 2, EXCHANGE_METADATA = 3, EJECT = 4 };
+/* An eject request's sector: ask first, while the export is still mounted,
+ * then eject. The reply is one word. EJECT_NOW is repeated until it is not
+ * EJECT_BUSY. */
+enum { EJECT_ASK = 0, EJECT_NOW = 1 };
+enum { EJECT_BUSY = 1, EJECT_OK = 2, EJECT_IN_USE = 3, EJECT_FAILED = 4, EJECT_UNSUPPORTED = 5 };
 enum { IDLE, PENDING, POSTED, DONE };
 
 #define V32(vol, off)   (*(volatile u32 *)((vol) + (off)))
@@ -213,6 +223,17 @@ struct drive_row {
 };
 static struct drive_row drive_lists[2][MAX_DRIVES];
 static volatile unsigned drive_bank;
+static volatile unsigned can_eject;
+/* The drive USB STOP chose (UI task), until the poll task has ejected it. */
+static volatile unsigned eject_drive;
+static struct drive_row eject_row;
+static unsigned stop_state;
+static u32 stop_since, stop_seen;
+static u32 eject_deadline;
+static u32 eject_reply __attribute__((aligned(4)));
+/* The result of the last eject, on the display until notice_until; 0 = none. */
+static volatile unsigned notice;
+static volatile u32 notice_until;
 
 static u8 wire_list[LIST_BYTES] __attribute__((aligned(4)));
 static u8 check_buf[SECTOR] __attribute__((aligned(4)));
@@ -1105,7 +1126,64 @@ static int fetch_drives(void)
         if (wire_list[4 + i * DRIVE_BYTES] != COMPUTER_DRIVE || !list_source(i))
             return -1;
     live_list = wire_list[1] & LIVE_LIST;
+    can_eject = wire_list[1] & CAN_EJECT;
     return count;
+}
+
+static int notice_shown(void)
+{
+    return notice && (s32)(C350_TICK_MS - notice_until) < 0;
+}
+
+/* Ends the eject and says how it went. */
+static void eject_done(unsigned result)
+{
+    u32 sr = irq_save();
+
+    notice_until = C350_TICK_MS + (result == EJECT_OK ? SAFE_NOTICE_MS : NOTICE_MS);
+    notice = result;
+    eject_drive = 0;
+    irq_restore(sr);
+}
+
+static unsigned eject_call(unsigned step)
+{
+    if (xfer(EJECT, eject_drive, step, (u8 *)&eject_reply, sizeof(eject_reply)))
+        return EJECT_FAILED;
+    return eject_reply;
+}
+
+/* Whether the computer lets the mounted export go. Nothing has stopped yet, so
+ * a refusal leaves the deck playing. */
+static int eject_allowed(void)
+{
+    unsigned result = eject_call(EJECT_ASK);
+
+    if (result != EJECT_OK)
+        eject_done(result);
+    return result == EJECT_OK;
+}
+
+/* With the export detached here: the computer unmounts the stick. */
+static void eject_poll(void)
+{
+    unsigned i, result = EJECT_BUSY;
+
+    for (i = 0; i < EJECT_POLLS && result == EJECT_BUSY; i++) {
+        if (i)
+            delay_ms(EJECT_POLL_MS);
+        if (want_exit || lost_host || (s32)(C350_TICK_MS - eject_deadline) >= 0)
+            result = EJECT_FAILED;
+        else
+            result = eject_call(EJECT_NOW);
+    }
+    if (result == EJECT_BUSY)
+        return;
+    eject_done(result);
+    usbb_link_drives = 0;
+    cursor = 0;
+    list_retry = C350_TICK_MS;
+    usbb_link_status = LIST;
 }
 
 static void stop_link(void)
@@ -1193,6 +1271,12 @@ void *usbb_link_poll(int idx)
                 }
             }
         }
+        if (usbb_link_status == MOUNTED && eject_drive && !lost_host && !want_exit &&
+            eject_allowed()) {
+            /* The stock UI may be on the playback screen of the ejected stick. */
+            reopen_browse = 1;
+            usbb_link_status = DETACHING;
+        }
         if (usbb_link_status == DETACHING || lost_host || want_exit) {
             release_volume(1);
             if (live_list) {
@@ -1201,7 +1285,16 @@ void *usbb_link_poll(int idx)
                 list_retry = C350_TICK_MS;
             }
             usbb_link_status = LIST;
+            if (lost_host || want_exit) {
+                eject_drive = 0;
+            } else if (eject_drive) {
+                eject_deadline = C350_TICK_MS + EJECT_WAIT_MS;
+                usbb_link_status = EJECTING;
+            }
         }
+        break;
+    case EJECTING:
+        eject_poll();
         break;
     case EXITING:
         if (USB_MODE == MODE_HOST) {
@@ -1246,6 +1339,9 @@ static void start_link(void)
 {
     list_retry = C350_TICK_MS;
     live_list = 0;
+    can_eject = 0;
+    eject_drive = 0;
+    notice = 0;
     reopen_browse = 0;
     usbb_link_mount_error = 0;
     if (USB_MODE == MODE_HOST) {
@@ -1315,6 +1411,57 @@ static void source_keys(void)
     }
 }
 
+enum { STOP_UP, STOP_HELD, STOP_USED };
+
+/* USB STOP held for EJECT_HOLD_MS, once a press. Reads the newest panel frame
+ * and bridges its bounces, as debounce_keys does. */
+static int stop_held(void)
+{
+    u32 now = C350_TICK_MS;
+
+    if (PANEL_USB_STOP) {
+        stop_seen = now;
+        if (stop_state == STOP_UP) {
+            stop_state = STOP_HELD;
+            stop_since = now;
+        } else if (stop_state == STOP_HELD && now - stop_since >= EJECT_HOLD_MS) {
+            stop_state = STOP_USED;
+            return 1;
+        }
+    } else if (now - stop_seen >= RELEASE_MS) {
+        stop_state = STOP_UP;
+    }
+    return 0;
+}
+
+/* The mounted export, or the one shown in the drive list. */
+static void start_eject(void)
+{
+    unsigned i, drive;
+    u32 sr;
+
+    if (usbb_link_status == LIST && notice_shown()) {
+        notice = 0;             /* the list is hidden: do not eject from it unseen */
+        return;
+    }
+    sr = irq_save();
+    if (can_eject && !eject_drive && usbb_link_drives && host_ready && !want_exit && !lost_host &&
+        (usbb_link_status == MOUNTED || usbb_link_status == LIST)) {
+        drive = usbb_link_status == MOUNTED ? usbb_link_drive
+                                            : drive_lists[drive_bank][cursor].source;
+        for (i = 0; i < usbb_link_drives; i++)
+            if (drive_lists[drive_bank][i].source == drive)
+                eject_row = drive_lists[drive_bank][i];
+        notice = 0;
+        eject_drive = drive;
+        if (usbb_link_status == LIST) {
+            eject_deadline = C350_TICK_MS + EJECT_WAIT_MS;
+            usbb_link_status = EJECTING;
+        }
+    }
+    irq_restore(sr);
+}
+
 /* From the shared state tick (common/c350_tick.c), before the key handler. */
 void usbb_link_tick(void)
 {
@@ -1324,6 +1471,10 @@ void usbb_link_tick(void)
 
     enter_held = enter;
     source_keys();
+    if (stop_held())
+        start_eject();
+    if (usbb_link_status != OFF)
+        C350_KEY_K2 &= ~C350_K2_USB_STOP;
     if (usbb_link_status == MOUNTED) {
         /* Resolve queued Play before a lost reference can clear sync state. */
         usbb_quantized_play_tick(host_ready && !lost_host && !want_exit);
@@ -1358,7 +1509,9 @@ void usbb_link_tick(void)
     C350_KEY_K2 &= ~C350_K2_MENU;
     sr = irq_save();
     count = usbb_link_drives;
-    if (usbb_link_status == LIST && count && !want_exit && !lost_host) {
+    if (notice_shown() && usbb_link_status == LIST && (enter_edge || ROTARY_NEW != ROTARY_PREV)) {
+        notice = 0;             /* the first key only closes the message */
+    } else if (usbb_link_status == LIST && count && !want_exit && !lost_host) {
         next = (int)cursor + (s16)(ROTARY_NEW - ROTARY_PREV);
         cursor = next < 0 ? 0u : (unsigned)next >= count ? count - 1 : (unsigned)next;
         if (enter_edge && !C350_USB_MOUNTED) {
@@ -1371,6 +1524,15 @@ void usbb_link_tick(void)
     ROTARY_PREV = ROTARY_NEW;
 }
 
+static void copy_drive(char *row, const struct drive_row *d, unsigned room)
+{
+    unsigned i;
+
+    for (i = 0; i < d->len && i < room; i++)
+        row[i] = (char)d->name[i];
+    row[i] = '\0';
+}
+
 /* The drive list or a status line instead of both rows, drawn into the dots at
  * the end of the display pass (link_display.c); 0 = stock has the display. */
 int usbb_link_rows(char *row1, char *row2)
@@ -1378,19 +1540,28 @@ int usbb_link_rows(char *row1, char *row2)
     int state = usbb_link_status;
     int mount_error = usbb_link_mount_error &&
                       (s32)(C350_TICK_MS - mount_error_until) < 0;
+    unsigned result = notice;
+    int noticed = notice_shown() && (state == MOUNTED || state == LIST);
     const char *text;
-    unsigned i = 0;
 
-    if (state == OFF || state == MOUNTED)
+    if (state == OFF || (state == MOUNTED && !noticed))
         return 0;
+    if (noticed && result == EJECT_OK) {
+        c350_ui_copy(row1, "SAFE TO");
+        c350_ui_copy(row2, "REMOVE");
+        return 1;
+    }
+    if (noticed || state == EJECTING) {
+        copy_drive(row1, &eject_row, C350_UI_ROW_CHARS);
+        c350_ui_copy(row2, state == EJECTING ? "EJECTING" :
+                           result == EJECT_IN_USE ? "STILL IN USE" :
+                           result == EJECT_UNSUPPORTED ? "CANNOT EJECT" : "EJECT FAILED");
+        return 1;
+    }
     c350_ui_copy(row1, "USB LINK");
     if (state == LIST && usbb_link_drives && !mount_error) {
-        const struct drive_row *d = &drive_lists[drive_bank][cursor];
-
         row2[0] = '>';
-        for (i = 0; i < d->len && i < C350_UI_ROW_CHARS - 1u; i++)
-            row2[1 + i] = (char)d->name[i];
-        row2[1 + i] = '\0';
+        copy_drive(row2 + 1, &drive_lists[drive_bank][cursor], C350_UI_ROW_CHARS - 1u);
         return 1;
     }
     text = state == MOUNTING || state == DETACHING ? "PLEASE WAIT" :

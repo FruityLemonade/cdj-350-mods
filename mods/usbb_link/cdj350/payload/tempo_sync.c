@@ -256,31 +256,27 @@ void usbb_quantized_play_tick(int source_ready)
 }
 
 /* The panel's own key words: K0..K2 can already have bits taken out. */
-#define RAW_W7 C350_U16(0x0CD484A2u) /* PLAY 0x0200, LOOP DIVIDE - 0x4000, + 0x8000, BPM LOCK 0x0001 */
-#define RAW_W8 C350_U16(0x0CD484A4u) /* SEARCH - 0x0800, + 0x1000, MASTER TEMPO 0x0004 */
+#define RAW_W7 C350_U16(0x0CD484A2u)
+#define RAW_W8 C350_U16(0x0CD484A4u)
 #define RAW7_PLAY 0x0200u
-#define RAW7_DIVIDE 0xC000u
 #define RAW7_BPM_LOCK 0x0001u
-#define RAW8_SEARCH 0x1800u
 #define RAW8_MASTER_TEMPO 0x0004u
-/* Longer than this, BPM LOCK was held for a combination that did not come
- * (stock opens its master BPM after the same time). */
-#define SYNC_TAP_MS 500u
+#define RAW8_TEMPO_RANGE 0x0008u
 
 static u16 raw7_last, raw8_last;
-static u8 play_owned, lock_owned, lock_used, lock_taken, tempo_owned;
-static u32 lock_at;
+static u16 keys8_owned;
+static u8 play_owned, lock_owned, lock_taken;
 
-/* While the deck plays from the USB link, BPM LOCK is the sync button: a tap
- * switches sync, and held with MASTER TEMPO it makes this deck the master. A
- * BPM LOCK still on from before stays the stock button until it is off. */
-static int sync_button(void)
+/* BPM LOCK is the shift button. While the deck plays from the USB link, held
+ * with TEMPO RANGE it switches sync, and with MASTER TEMPO it makes this deck
+ * the master. */
+static int sync_shift(void)
 {
-    return usbb_link_mode() && usb_source() && C350_UI_LOCK == 0 &&
-           !C350_BPMLOCK_ACTIVE && !C350_BPMLOCK_EDIT;
+    return usbb_link_mode() && usb_source() && C350_UI_LOCK == 0 && !C350_BPMLOCK_EDIT;
 }
 
-/* beat_jump gives a tap of BPM LOCK back to stock, unless it was ours. */
+/* beat_jump gives a tap of BPM LOCK back to stock, unless a sync key was
+ * pressed with it, or sync is on: the stock BPM LOCK would end it. */
 int c350_bpm_lock_taken(void)
 {
     return lock_taken;
@@ -293,30 +289,30 @@ static void sync_keys(void)
 
     raw7_last = raw7;
     raw8_last = raw8;
-    lock_taken = lock_owned;
-    if ((down7 & RAW7_BPM_LOCK) && sync_button()) {
-        lock_owned = lock_taken = 1;
-        lock_used = 0;
-        lock_at = C350_TICK_MS;
+    if (!lock_owned)
+        lock_taken = 0;
+    if ((down7 & RAW7_BPM_LOCK) && sync_shift()) {
+        lock_owned = 1;
+        lock_taken = usbb_tempo_requested() || usbb_sync_wanted || usbb_sync_master;
     }
     if (lock_owned) {
         C350_KEY_K2 &= ~C350_K2_BPM_LOCK;
-        if (down8 & RAW8_MASTER_TEMPO) {
-            lock_used = tempo_owned = 1;
-            master_pending = 1;
-        }
-        if ((raw7 & RAW7_DIVIDE) || (raw8 & RAW8_SEARCH))
-            lock_used = 1;
-        if (!(raw7 & RAW7_BPM_LOCK)) {
-            lock_owned = 0;
-            if (!lock_used && C350_TICK_MS - lock_at < SYNC_TAP_MS)
+        if (down8 & (RAW8_MASTER_TEMPO | RAW8_TEMPO_RANGE)) {
+            keys8_owned |= down8 & (RAW8_MASTER_TEMPO | RAW8_TEMPO_RANGE);
+            lock_taken = 1;
+            if (down8 & RAW8_MASTER_TEMPO)
+                master_pending = 1;
+            else
                 toggle_pending = 1;
         }
+        if (!(raw7 & RAW7_BPM_LOCK))
+            lock_owned = 0;
     }
-    if (!(raw8 & RAW8_MASTER_TEMPO))
-        tempo_owned = 0;
-    if (tempo_owned)
+    keys8_owned &= raw8;
+    if (keys8_owned & RAW8_MASTER_TEMPO)
         C350_KEY_K1 &= ~C350_K1_MASTER_TEMPO;
+    if (keys8_owned & RAW8_TEMPO_RANGE)
+        C350_KEY_K1 &= ~C350_K1_TEMPO;
     if (!(raw7 & RAW7_PLAY))
         play_owned = 0;
     if ((down7 & RAW7_PLAY) && link_mounted) {

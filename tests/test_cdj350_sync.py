@@ -27,8 +27,8 @@ TEMPO_RANGE, FADER, LOCK_ACTIVE, LOCK_EDIT = 0x0CD48BC5, 0x0CD4853E, 0x0CD4843C,
 PITCH_WORD, BPM_LOCK_CMD = 0x0C0D6460, 0x0C0C62F8
 READ_INDEX, READ_PTR = 0x0C7E4D10, 0x0C7E4D24
 RING, SECTOR, BLOCK = 0x0C1D7710, 0x930, 0x150
-W7_PLAY, W7_LOCK, W7_DIVIDE, W8_MASTER_TEMPO = 0x0200, 0x0001, 0x8000, 0x0004
-K0_PLAY, K1_MASTER_TEMPO, K2_LOCK = 0x2000, 0x0100, 0x0004
+W7_PLAY, W7_LOCK, W8_MASTER_TEMPO, W8_RANGE = 0x0200, 0x0001, 0x0004, 0x0008
+K0_PLAY, K1_MASTER_TEMPO, K1_RANGE, K2_LOCK = 0x2000, 0x0100, 0x0200, 0x0004
 LOADING, PLAYING, LOOPING, PAUSED, CUED = 1, 3, 4, 5, 6
 OFF, ARMED, FOLLOWING, PICKUP = range(4)
 TEMPO, BEAT = "tempo", "beat"
@@ -108,13 +108,16 @@ class Deck:
             self.mem.put32(TICK, self.now)
             self.mem.write(W7, struct.pack(">HH", w7, w8))
             self.mem.write(K0, struct.pack(">3H", K0_PLAY if w7 & W7_PLAY else 0,
-                                           K1_MASTER_TEMPO if w8 & W8_MASTER_TEMPO else 0,
+                                           (w8 & (W8_MASTER_TEMPO | W8_RANGE)) << 6,
                                            K2_LOCK if w7 & W7_LOCK else 0))
             self.call("usbb_quantized_play_tick", 1)
         return tuple(self.mem.u16(k) for k in (K0, K1, K2))
 
-    def tap(self, ms=100):
-        assert self.keys(W7_LOCK, ms=ms) == (0, 0, 0), "stock must not see the key"
+    def sync(self):
+        """BPM LOCK + TEMPO RANGE, BPM LOCK up first."""
+        assert self.keys(W7_LOCK) == (0, 0, 0), "stock must not see the keys"
+        assert self.keys(W7_LOCK, W8_RANGE) == (0, 0, 0)
+        assert self.keys(0, W8_RANGE) == (0, 0, 0)
         self.keys()
 
     def master(self):
@@ -171,7 +174,7 @@ def text(deck):
 
 # ---- the button ----
 
-@pytest.mark.parametrize("why", ["stick", "disc", "lock on", "lock edit"])
+@pytest.mark.parametrize("why", ["stick", "disc", "lock edit"])
 def test_bpm_lock_stays_stock_outside_link_mode(deck, why):
     if why == "stick":
         deck.put("usbb_link_status", 1)                   # OFF
@@ -179,7 +182,7 @@ def test_bpm_lock_stays_stock_outside_link_mode(deck, why):
         deck.mem.write(tq.SOURCE, b"\0")
         deck.mem.write(tq.USB_MODE, b"\0")
     else:
-        deck.mem.write(LOCK_ACTIVE if why == "lock on" else LOCK_EDIT, b"\x01")
+        deck.mem.write(LOCK_EDIT, b"\x01")
     assert deck.keys(W7_LOCK, ms=100) == (0, 0, K2_LOCK)
     assert not deck.call("c350_bpm_lock_taken")
     assert deck.keys(W7_LOCK, W8_MASTER_TEMPO) == (0, K1_MASTER_TEMPO, K2_LOCK)
@@ -187,24 +190,39 @@ def test_bpm_lock_stays_stock_outside_link_mode(deck, why):
     assert not deck.get("toggle_pending", 1) and not deck.get("master_pending", 1)
 
 
-def test_only_a_short_tap_alone_switches_sync(deck):
-    deck.tap(700)                                         # held for a combination
-    assert not deck.get("toggle_pending", 1)
+def test_a_tap_goes_back_to_stock_unless_sync_is_on(deck):
+    """beat_jump replays the tap: BPM LOCK stays BPM LOCK, but can't end sync by accident."""
     deck.keys(W7_LOCK)
-    assert deck.call("c350_bpm_lock_taken")
-    deck.keys(W7_LOCK | W7_DIVIDE)                        # Beat Jump's size
+    deck.keys()
+    assert not deck.call("c350_bpm_lock_taken") and not deck.get("toggle_pending", 1)
+    deck.put("usbb_sync_wanted", 1)
     deck.keys(W7_LOCK)
     deck.keys()
     assert deck.call("c350_bpm_lock_taken"), "the release belongs to the press"
-    assert not deck.get("toggle_pending", 1)
     deck.keys()
-    assert not deck.call("c350_bpm_lock_taken")
-    deck.tap()
-    assert deck.get("toggle_pending", 1)
+    assert not deck.call("c350_bpm_lock_taken") and not deck.get("toggle_pending", 1)
+
+
+def test_shift_and_tempo_range_switch_sync(deck):
+    deck.keys(W7_LOCK)
+    deck.keys(W7_LOCK, W8_RANGE)
+    assert deck.get("toggle_pending", 1) and not deck.get("master_pending", 1)
+    assert deck.call("c350_bpm_lock_taken")
+    deck.put("toggle_pending", 0, 1)
+    assert deck.keys(W7_LOCK, W8_RANGE) == (0, 0, 0)
+    assert not deck.get("toggle_pending", 1), "once per press"
+
+
+def test_sync_says_why_while_bpm_lock_is_on(deck):
+    deck.mem.write(LOCK_ACTIVE, b"\x01")
+    deck.sync()
+    deck.run(LINK | BPM)
+    assert text(deck) == "BPM LOCK ON" and not deck.state
 
 
 def test_master_tempo_alone_stays_stock(deck):
     assert deck.keys(0, W8_MASTER_TEMPO) == (0, K1_MASTER_TEMPO, 0)
+    assert deck.keys(0, W8_RANGE) == (0, K1_RANGE, 0)
 
 
 # ---- following, and sync left on ----
@@ -216,7 +234,7 @@ def nudge(deck):
 
 
 def follow(deck, mode=BEAT):
-    deck.tap()
+    deck.sync()
     deck.run(GRANTED | BPM, 50)
     assert deck.state == FOLLOWING and deck.beat
     if mode == TEMPO:
@@ -233,14 +251,14 @@ def test_sync_switches_off_and_on(deck, mode):
     deck.fader(0)
     deck.run(GRANTED | BPM, 50)
     assert deck.state == FOLLOWING
-    deck.tap()
+    deck.sync()
     deck.run(GRANTED | BPM)
     assert (deck.state, deck.wanted, deck.pitch()) == (PICKUP, 0, PITCH)
-    deck.tap()
+    deck.sync()
     deck.run(LINK | BPM, 50)
     deck.run(GRANTED | BPM, 50)
     assert deck.state == FOLLOWING and deck.beat
-    deck.tap()
+    deck.sync()
     deck.run(GRANTED | BPM)
     deck.fader(PITCH + 5)
     deck.run(LINK | BPM)
@@ -254,13 +272,13 @@ def test_a_playing_deck_left_with_sync_on_follows_on_a_press(deck):
     deck.run(LINK, 1000)
     deck.play()
     deck.run(LINK, 2000)
-    deck.tap()
+    deck.sync()
     deck.run(LINK | BPM, 50)                # the other deck plays: follow it
     deck.run(GRANTED | BPM, 50)
     assert deck.state == FOLLOWING
     deck.run(LINK, 2000)
     assert deck.state == PICKUP
-    deck.tap()
+    deck.sync()
     deck.run(LINK)                          # nothing plays: off
     assert not deck.wanted and text(deck) == "SYNC OFF"
 
@@ -281,7 +299,7 @@ def test_sync_stays_on_for_the_next_track(deck, mode):
 
 def test_switching_sync_off_is_kept_too(deck):
     follow(deck, TEMPO)
-    deck.tap()
+    deck.sync()
     deck.run(GRANTED | BPM)
     assert deck.state == PICKUP and not deck.wanted
     deck.cue(LOADING)
@@ -355,7 +373,7 @@ def test_the_master_follows_with_its_next_track(deck):
     deck.run(MASTER | BPM, 100)
     assert deck.get("usbb_sync_master") and deck.state == PICKUP and deck.wanted
     for wanted, shown in ((0, "SYNC OFF"), (1, "BEAT SYNC ON")):
-        deck.tap()                  # sets what the next track does
+        deck.sync()                  # sets what the next track does
         deck.run(MASTER | BPM)
         assert deck.wanted == wanted and text(deck) == shown
     deck.cue(LOADING)
@@ -411,7 +429,7 @@ def test_the_old_master_takes_the_offered_place(deck, mode):
 
 def test_a_late_grant_is_not_an_offer(deck):
     follow(deck, TEMPO)
-    deck.tap()
+    deck.sync()
     deck.run(GRANTED | BPM, 100)            # the bridge has not seen the release yet
     assert deck.state == PICKUP
     deck.run(LINK | BPM, 300)

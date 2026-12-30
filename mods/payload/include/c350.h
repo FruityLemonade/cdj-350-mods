@@ -130,11 +130,14 @@ static inline s32 c350_effective_pitch(void)
 #define C350_K0_DISC            (1u << 1)
 #define C350_K0_LOOP_DIV_PLUS   (1u << 8)
 #define C350_K0_LOOP_DIV_MINUS  (1u << 9)
+#define C350_K0_LOOP_IN         (1u << 12)
 #define C350_K1_MASTER_TEMPO    (1u << 8)
+#define C350_K1_TEMPO           (1u << 9)   /* TEMPO RANGE */
 #define C350_K1_BACK            (1u << 3)
 #define C350_K2_PC              (1u << 0)
 #define C350_K2_MENU            (1u << 12)
 #define C350_K2_BPM_LOCK        (1u << 2)
+#define C350_K2_USB_STOP        (1u << 3)
 
 /* ---- Loops ---- */
 #define C350_LOOP_IN_SECTOR     C350_U16(0x0C7E4D5C)  /* in record +0x10: its ring sector */

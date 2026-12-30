@@ -79,9 +79,11 @@ void c350_ui_set_quant_div(u32 div)
     ui_write(ui_flags(), div == 4u ? 2u : div == 2u ? 1u : 0u);
 }
 
+volatile u8 c350_ui_quant_armed = 1;
+
 int c350_ui_quantize(void)
 {
-    return !c350_ui_flag(C350_UI_FLAG_QUANT_OFF);
+    return c350_ui_quant_armed && !c350_ui_flag(C350_UI_FLAG_QUANT_OFF);
 }
 
 
@@ -354,6 +356,9 @@ int c350_bpm_lock_taken(void) { return 0; }
 
 void c350_loop_resize_keys(void) __attribute__((weak, noinline));
 void c350_loop_resize_keys(void) {}
+
+void c350_quick_quantize(void) __attribute__((weak, noinline));
+void c350_quick_quantize(void) {}
 
 int c350_beat_jump_keys(void) __attribute__((weak, noinline));
 int c350_beat_jump_keys(void) { return 0; }
