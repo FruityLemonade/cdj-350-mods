@@ -193,8 +193,8 @@ BUILDS = {
         "versionLine": "V1.25 (1.14)",
         "badge": "Emulator tested only",
         "description": (
-            "For trying what's next. Everything in the Standard build plus newer mods that haven't run "
-            "on a real CDJ-350 yet, including the scrolling waveform, sync over USBdjLink and 96 kHz files."
+            "For trying what's next. Everything in the Standard build plus newer mods "
+            "that haven't run on a real CDJ-350 yet."
         ),
         "mods": PROVEN + EXPERIMENTAL,
     },

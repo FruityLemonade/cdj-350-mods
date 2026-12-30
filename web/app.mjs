@@ -8,6 +8,10 @@ const picker = get("firmware");
 const pick = get("pick");
 const build = get("build");
 const download = get("download");
+const cheatSheet = get("cheatsheet");
+const cheatSheetContent = get("cheatsheet-content");
+const cheatSheetPrint = get("cheatsheet-print");
+const cheatSheetDownload = get("cheatsheet-download");
 
 const LABEL_OFFSET = 0x60000; // "CDJ-350", then the version at +0x10
 const STEP_CHOOSE = 1, STEP_FILE = 2, STEP_PATCH = 3, STEP_INSTALL = 4;
@@ -16,6 +20,7 @@ let input = null;
 let busy = false;
 let fileAttempt = 0;
 let downloadUrl = null;
+let cheatSheetUrl = null;
 let displayedPatchCount = -1;
 let chosen = stock.builds[0];
 
@@ -36,9 +41,8 @@ function buildCard(option, index) {
   const list = el("ul");
   const base = stock.builds[index - 1];
   if (base) list.append(el("li", "all", `Everything in the ${base.title.toLowerCase()}`));
-  for (const feature of stock.features) {
-    if (inBuild(feature, option) && !(base && inBuild(feature, base))) list.append(el("li", "", feature.name));
-  }
+  const fresh = stock.features.filter((feature) => feature.card && inBuild(feature, option) && !(base && inBuild(feature, base)));
+  for (const line of new Set(fresh.map((feature) => feature.card))) list.append(el("li", "", line));
   const card = el("label", "build", el("strong", "", `${option.title} `, el("span", "version", `(${option.version})`)), radio,
     el("span", "badge", option.badge), el("p", "", option.description), list);
   card.dataset.build = option.id;
@@ -50,15 +54,14 @@ function featureRow(feature) {
   name.scope = "row";
   if (feature.emulatorOnly) name.append(el("span", "emu", "Only run in the emulator so far"));
   if (feature.danger) name.append(el("span", "emu danger", feature.danger));
-  const use = el("td", "use", feature.use);
-  if (feature.switch) use.append(el("span", "utility", `UTILITY: ${feature.switch}`));
+  if (feature.note) name.append(el("span", "emu", feature.note));
   const cells = stock.builds.map((option) => {
     const has = inBuild(feature, option);
     const cell = el("td", has ? "has" : "has no", has ? "✓ Yes" : "No");
     cell.dataset.label = shortTitle(option);
     return cell;
   });
-  return el("tr", "", name, use, ...cells);
+  return el("tr", "", name, ...cells);
 }
 
 function shortTitle(option) {
@@ -66,8 +69,8 @@ function shortTitle(option) {
 }
 
 function featureGroup([title, features]) {
-  const columns = el("colgroup", "", el("col"), el("col"), ...stock.builds.map(() => el("col", "has")));
-  const heads = ["Feature", "How to use it", ...stock.builds.map(shortTitle)].map((text) => {
+  const columns = el("colgroup", "", el("col"), ...stock.builds.map(() => el("col", "has")));
+  const heads = ["Feature", ...stock.builds.map(shortTitle)].map((text) => {
     const head = el("th", "", text);
     head.scope = "col";
     return head;
@@ -112,6 +115,12 @@ function resetDownload() {
   if (downloadUrl) URL.revokeObjectURL(downloadUrl);
   downloadUrl = null;
   download.removeAttribute("href");
+  if (cheatSheetUrl) URL.revokeObjectURL(cheatSheetUrl);
+  cheatSheetUrl = null;
+  cheatSheetDownload.removeAttribute("href");
+  cheatSheetDownload.removeAttribute("download");
+  cheatSheetContent.replaceChildren();
+  cheatSheet.hidden = true;
 }
 
 function preparePatch() {
@@ -119,8 +128,9 @@ function preparePatch() {
   get("patch-intro").textContent = `The page adds the ${chosen.title.toLowerCase()} mods to your firmware, then checks the result.`;
   const dangers = stock.features.filter((feature) => feature.danger && inBuild(feature, chosen));
   get("risk").textContent = dangers.map((feature) => `${feature.name}: ${feature.danger}. `).join("") + (untested.length
-    ? `${untested.length} features in this build have only run in the emulator, never on a real deck: ${untested.map((feature) => feature.name).join(", ")}. `
-    : "") + "Custom firmware can cause playback problems or leave a deck unable to start. Install it at your own risk.";
+    ? `Only run in the emulator so far, never on a real deck: ${untested.map((feature) => feature.name).join(", ")}. `
+    : "") + "The main risk is a crash during playback. If anything goes wrong, you can install Pioneer's original update again. Overall, the risk is similar to any firmware update.";
+  get("risk").classList.toggle("calm", !dangers.length && !untested.length);
   get("progress").hidden = true;
   setStatus("");
 }
@@ -238,6 +248,7 @@ build.addEventListener("click", () => {
     download.href = downloadUrl;
     get("ready").textContent = `Your ${chosen.title.toLowerCase()} ${chosen.version} is ready.`;
     get("version-check").textContent = chosen.versionLine;
+    renderCheatSheet(chosen);
     show(STEP_INSTALL);
     void updatePatchCount("POST");
   }
@@ -265,6 +276,193 @@ build.addEventListener("click", () => {
     fail("Could not start the patching engine. Reload the page and try again.");
   }
 });
+
+// ---- Step 4: button cheat sheet, drawn like the deck: its display as the header,
+// its keys on the black panel, UTILITY below
+
+const TRIDENT = "M1 6a1.6 1.6 0 1 1 3.1.5h2.2L8.6 9h2v1H8.1L5 6.9l-.8-.3zM4.1 5.5h1.1L7.6 2.700h2.500V2h1.800v2h-1.800v-.6H8L6.300 5.500H13V4.300L16 6l-3 1.700V6.500H4z";
+const LAPTOP = "M3 1h10v7H3zm1 1v5h8V2zM2 9h12l2 2H0z";
+
+// The keys the sheet uses. "shape" is the drawing in style.css, "face" is printed
+// on the key and "label" next to it, as on the deck.
+const KEYS = {
+  lock: { shape: "square light", face: "BPM LOCK" },
+  usb: { shape: "square lamp", icon: TRIDENT, say: "USB" },
+  pc: { shape: "square lamp", icon: LAPTOP, say: "PC" },
+  usbStop: { shape: "square lamp red", face: "USB STOP" },
+  loopIn: { shape: "round dot", label: "IN/CUE" },
+  loopOut: { shape: "round dot", label: "OUT" },
+  divideMinus: { shape: "round", label: "DIVIDE −", say: "LOOP DIVIDE minus" },
+  dividePlus: { shape: "round", label: "DIVIDE +", say: "LOOP DIVIDE plus" },
+  searchBack: { shape: "round", label: "SEARCH", icon: "M8 1v10L1 6zM15 1v10L8 6z", say: "SEARCH back" },
+  searchNext: { shape: "round", label: "SEARCH", icon: "M8 1v10l7-5zM1 1v10l7-5z", say: "SEARCH forward" },
+  range: { shape: "round small", label: "TEMPO RANGE" },
+  masterTempo: { shape: "round small dot red", label: "MASTER TEMPO" },
+  display: { shape: "round small", label: "DISPLAY/UTILITY" },
+  back: { shape: "round small", label: "BACK" },
+  knob: { shape: "round knob", label: "SELECT", say: "rotary selector" },
+};
+
+// Rows are [keys, what it does, details]. In the keys, "+" is hold the first and
+// press the next, ">" is one after the other, "/" is either one. Other words are
+// printed as they are.
+function cheatSheetGroups(option) {
+  const pages = ["knob", "Change what's under the title", "Title and artist, BPM and key, rating, phase meter."];
+  const loops = ["loopIn > loopOut", "Set a loop on the beat", "On tracks analysed in rekordbox. CUE while paused snaps too."];
+  if (option.id === "standard") return [["Display", [pages]], ["Loops", [loops]]];
+  return [
+    ["Display and tempo", [
+      pages,
+      ["knob", "Zoom the waveform", "Turn on past the phase meter: 2.6, 5 or 10 seconds."],
+      ["range", "Wider tempo range", "Steps through ±6%, ±10%, ±16% and WIDE (±100%) on USB."],
+    ]],
+    ["USBdjLink", [
+      ["usb + pc", "Show the computer's drives", "Press both again to leave. BACK at the top menu returns to the drives."],
+      ["lock + range", "Beat Sync on or off", "Stays on for the next track. Nudge the jog to match only the tempo."],
+      ["lock + masterTempo", "Make this deck the master", "While it plays. On the master, it passes the role on."],
+      ["Hold usbStop 1.5\u00a0s", "Eject a drive", "If the bridge supports it (Linux)."],
+    ]],
+    ["Loops", [
+      loops,
+      ["divideMinus / dividePlus", "Halve or double the loop", "While a loop plays on USB."],
+      ["lock + loopIn", "Quantize on or off", "Isn't saved. QUANTIZE has to be ON in UTILITY."],
+    ]],
+    ["Beat Jump", [
+      ["lock + searchBack / searchNext", "Jump back or ahead", "In a loop, the whole loop moves."],
+      ["lock + divideMinus / dividePlus", "Set the jump size", "1 to 32 beats."],
+    ]],
+  ];
+}
+
+function cheatSheetUtility(option) {
+  return {
+    choices: [
+      ["QUANTIZE", "ON or OFF", "Loops and cues on the beat."],
+      ["Q SIZE", "1, 1/2 or 1/4 beat", "Needs QUANTIZE."],
+      ...(option.id === "experimental" ? [["JUMP SIZE", "1 to 32 beats", "4 after switching on."]] : []),
+      ["SORT", "DEFAULT, BPM or KEY", "For the USB track lists."],
+    ],
+    note: option.id === "experimental" ? "JUMP SIZE isn't saved, the others are." : "All of them are saved.",
+  };
+}
+
+function svg(tag, attributes, ...children) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  node.append(...children);
+  return node;
+}
+
+function drawKey({ shape, face = "", label = "", icon, say }) {
+  const cap = el("span", `cs-cap ${shape}`, face);
+  if (icon) cap.append(svg("svg", { viewBox: "0 0 16 12", "aria-hidden": "true" }, svg("path", { d: icon })));
+  const key = el("span", "cs-key", ...(label ? [el("span", "cs-label", label)] : []), cap);
+  if (!say) return [key];
+  key.setAttribute("aria-hidden", "true");
+  return [key, el("span", "sr", say)];
+}
+
+function drawKeys(combination) {
+  const joints = { "+": ["+", "and"], ">": ["›", "then"], "/": ["", "or"] };
+  return combination.split(" ").flatMap((word) => {
+    if (KEYS[word]) return drawKey(KEYS[word]);
+    if (!joints[word]) return [el("span", "cs-word", word)];
+    const [sign, say] = joints[word];
+    const joint = el("span", "cs-joint", sign);
+    joint.setAttribute("aria-hidden", "true");
+    return [...(sign ? [joint] : []), el("span", "sr", ` ${say} `)];
+  });
+}
+
+// The deck's 5 × 7 dot letters, one byte per column, top dot first.
+const DOTS = Object.fromEntries(`A7E1111117E B7F49494936 C3E41414122 D7F4141221C E7F49494941 F7F09090901 G3E4149497A
+H7F0808087F I00417F4100 J2040413F01 K7F08142241 L7F40404040 M7F020C027F N7F0408107F O3E4141413E P7F09090906 Q3E4151215E
+R7F09192946 S4649494931 T01017F0101 U3F4040403F V1F2040201F W3F4038403F X6314081463 Y0708700807 Z6151494543 03E5149453E
+100427F4000 24261514946 32141454B31 41814127F10 52745454539 63C4A494930 70171090503 83649494936 9064949291E .0060600000`
+  .split(/\s+/).map((glyph) => [glyph[0], glyph.slice(1).match(/../g).map((byte) => parseInt(byte, 16))]));
+
+// The deck's two rows of 13 letters, with the red track bar and the BPM box, which
+// shows the build's number.
+function drawDisplay(title, build, version) {
+  const cells = (list) => list.map(([x, y]) => `M${x + .08} ${y + .08}h.84v.84h-.84z`).join("");
+  const lit = [], dim = [];
+  const write = (text, letters, x, y) => [...text.toUpperCase().padEnd(letters)].forEach((letter, index) => {
+    for (let dx = 0; dx < 5; dx++) for (let dy = 0; dy < 7; dy++) {
+      ((DOTS[letter]?.[dx] ?? 0) >> dy & 1 ? lit : dim).push([x + index * 6 + dx, y + dy]);
+    }
+  });
+  write(title, 13, 0, 6);
+  write(build, 13, 0, 15);
+  write(version, 4, 86, 10);
+  const bar = Array.from({ length: 26 }, (_, index) => `M${index * 3} 0h2.200v3h-2.200z`).join("");
+  return svg("svg", { class: "cs-dots", viewBox: "0 0 114 23", "aria-hidden": "true" },
+    svg("path", { class: "cs-red", d: bar }),
+    svg("path", { class: "cs-dim", d: cells(dim) }),
+    svg("path", { class: "cs-lit", d: cells(lit) }),
+    svg("path", { class: "cs-lit", d: "M82 5.500h31.500v16.500h-31.500zm.6.600v15.300h30.300v-15.300z", "fill-rule": "evenodd" }));
+}
+
+function drawCheatSheet(option) {
+  const utility = cheatSheetUtility(option);
+  const row = ([keys, name, details]) => el("div", KEYS[keys] ? "cs-row single" : "cs-row", el("dt", "", ...drawKeys(keys)),
+    el("dd", "", el("strong", "", name), ...(details ? [` ${details}`] : [])));
+  return [
+    el("div", "cs-glass cs-display", drawDisplay("Cheat sheet", option.id, option.version),
+      el("p", "sr", `${option.title} ${option.version}`)),
+    el("div", "cs-groups", ...cheatSheetGroups(option).map(([title, rows]) =>
+      el("div", "cs-group", el("h5", "", title), el("dl", "", ...rows.map(row))))),
+    el("div", "cs-glass cs-utility",
+      el("div", "cs-open", el("h5", "", "UTILITY menu"),
+        el("p", "", el("span", "cs-word", "Hold"), ...drawKeys("display > knob"),
+          el("span", "cs-how", "Turn past the version and press to change."))),
+      el("dl", "",
+        ...utility.choices.map(([name, values, needs]) =>
+          el("div", "", el("dt", "cs-item", name), el("dd", "", el("strong", "", values), ` ${needs}`)))),
+      el("p", "cs-note", utility.note)),
+  ];
+}
+
+// The sheet as one file: the same drawing, with the rules of style.css it needs.
+function cheatSheetFile(option) {
+  const wanted = /\.cs-|\.sr\b|:root|^\*/;
+  const rules = (list) => [...list].map((rule) => {
+    if (rule.selectorText) return wanted.test(rule.selectorText) ? rule.cssText : "";
+    if (!rule.media) return "";
+    const inner = rules(rule.cssRules);
+    return inner && `@media ${rule.media.mediaText} {\n${inner}\n}`;
+  }).filter(Boolean).join("\n");
+  const css = [...document.styleSheets].map((sheet) => rules(sheet.cssRules)).join("\n");
+  const title = `CDJ-350 button cheat sheet, ${option.title.toLowerCase()} ${option.version}`;
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<style>
+${css}
+body { max-width: 860px; margin: 0 auto; padding: 16px; background: #fff; }
+@media print { @page { margin: 9mm; } body { max-width: none; padding: 0; } }
+</style>
+</head>
+<body>
+<h1 class="sr">${title}</h1>
+<div class="cs-sheet">${cheatSheetContent.innerHTML}</div>
+</body>
+</html>
+`;
+}
+
+function renderCheatSheet(option) {
+  if (cheatSheetUrl) URL.revokeObjectURL(cheatSheetUrl);
+  cheatSheetContent.replaceChildren(...drawCheatSheet(option));
+  cheatSheetUrl = URL.createObjectURL(new Blob([cheatSheetFile(option)], { type: "text/html;charset=utf-8" }));
+  cheatSheetDownload.href = cheatSheetUrl;
+  cheatSheetDownload.download = `cdj-350-${option.id}-${option.version}-cheatsheet.html`;
+  cheatSheet.hidden = false;
+}
+
+cheatSheetPrint.addEventListener("click", () => window.print());
 
 // ---- Total of patched firmwares, both patchers combined
 
