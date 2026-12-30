@@ -226,16 +226,6 @@ struct drive_row {
 static struct drive_row drive_lists[2][MAX_DRIVES];
 static volatile unsigned drive_bank;
 
-/* Field by field: GCC would call memcpy for a struct, and only flac brings one. */
-static void row_copy(volatile struct drive_row *to, const volatile struct drive_row *from)
-{
-    unsigned i;
-
-    to->source = from->source;
-    to->len = from->len;
-    for (i = 0; i < NAME_UNITS; i++)
-        to->name[i] = from->name[i];
-}
 static volatile unsigned can_eject;
 /* The drive USB STOP chose (UI task), until the poll task has ejected it. */
 static volatile unsigned eject_drive;
