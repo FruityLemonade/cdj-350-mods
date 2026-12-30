@@ -28,7 +28,8 @@
 
 /* The top of the loader region, above the payload (payload_ceiling_waveform):
  * 4 KB for the read, the rest for one byte per frame: 13.6 minutes, longer
- * tracks share a byte between 2, 4, ... frames. The region's last word, the
+ * tracks share a byte between 2, 4, ... frames. usbb_link keeps the other deck's
+ * waveform below (peer_wave.c). The region's last word, the
  * loader's guard at 0x0DF6FFFC, stays untouched. */
 #define EXT_CHUNK       0x0DF5F000u
 #define EXT_CHUNK_BYTES 0x1000u
@@ -69,6 +70,13 @@ u8 waveform_ext_frame(u32 frame)
     if (frame >= ext_frames)
         return 0u;
     return C350_U8(EXT_DATA + (frame >> ext_shift));
+}
+
+u32 waveform_ext_export(u32 *frames, u32 *shift)
+{
+    *frames = ext_frames;
+    *shift = ext_shift;
+    return EXT_DATA;
 }
 
 /* The handle is still ours: usbTask closes every handle when the stick goes. */
