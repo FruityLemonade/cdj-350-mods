@@ -1,7 +1,7 @@
 name: pages
 
-# Publishes the site from the committed vendor/ copy, so the mods in a build only
-# change with a pull request that also gives the build a new version number.
+# Publishes the site from this repository alone. Give a build a new version number
+# whenever its mods change.
 on:
   push:
     branches: [main]
@@ -11,9 +11,6 @@ concurrency:
   group: pages-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  UPSTREAM_REPO: FruityLemonade/cdj-850-mods
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,13 +18,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v6
-      # Only for the script that builds the toolchain.
-      - uses: actions/checkout@v6
-        with:
-          repository: ${{ env.UPSTREAM_REPO }}
-          ref: main
-          path: upstream
-          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -35,17 +25,17 @@ jobs:
         id: sh-toolchain
         uses: actions/cache@v4
         with:
-          path: upstream/tools/sh-elf
-          key: sh-elf-${{ runner.os }}-${{ hashFiles('upstream/tools/sh_elf_toolchain.sh') }}
+          path: tools/sh-elf
+          key: sh-elf-${{ runner.os }}-${{ hashFiles('tools/sh_elf_toolchain.sh') }}
       - name: Build the SH-2A toolchain
         if: steps.sh-toolchain.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q build-essential zlib1g-dev
-          upstream/tools/sh_elf_toolchain.sh
+          tools/sh_elf_toolchain.sh
       - name: Build the site
         env:
-          CDJ850_SH_ELF: ${{ github.workspace }}/upstream/tools/sh-elf/bin/sh-elf-
+          CDJ850_SH_ELF: ${{ github.workspace }}/tools/sh-elf/bin/sh-elf-
           # The site leaves the total out while this address doesn't answer.
           PATCH_COUNTER_URL: ${{ vars.PATCH_COUNTER_URL || 'https://cdj350-patch-counter.cdj850-patcher.workers.dev/patches' }}
         run: python3 build.py

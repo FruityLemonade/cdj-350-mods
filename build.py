@@ -14,7 +14,9 @@ ROOT = Path(__file__).resolve().parent
 VENDOR = ROOT / "vendor"
 DIST = ROOT / "dist"
 
-sys.path[:0] = [str(VENDOR / subdir) for subdir in ("", "mods", "scripts/firmware")]
+MODS = ROOT / "mods"
+
+sys.path[:0] = [str(VENDOR), str(MODS), str(VENDOR / "scripts/firmware")]
 from launcher.model import load  # noqa: E402
 import patcher  # noqa: E402
 import payloadbuild  # noqa: E402
@@ -33,10 +35,11 @@ def package_engine(bundle):
             archive.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
 
         add("patcher.py", (ROOT / "patcher.py").read_bytes())
-        for path in sorted(VENDOR.rglob("*")):
+        sources = [(path, path.relative_to(ROOT)) for path in MODS.rglob("*")]
+        sources += [(path, path.relative_to(VENDOR)) for path in VENDOR.rglob("*")]
+        for path, rel in sorted(sources, key=lambda source: source[1]):
             if not path.is_file() or path.suffix not in {".py", ".conf", ".bin", ".s", ".S", ".c", ".h", ".ld"}:
                 continue
-            rel = path.relative_to(VENDOR)
             if rel.parts[0] == "mods" and len(rel.parts) > 2 and rel.parts[1] not in mod_dirs:
                 continue
             add(rel.as_posix(), path.read_bytes())
