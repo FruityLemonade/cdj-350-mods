@@ -49,9 +49,9 @@ enum { MOUNTED, OFF, SWITCHING, LIST, MOUNTING, DETACHING, EXITING, SWITCH_VIA_H
 /* --- MAIN 1.13 --- */
 #define VOL0            ((u8 *)0x0C805098)      /* slot 0 volume, 0x1E4 bytes */
 #define SLOT_STATE      ((volatile u32 *)0x0C825480)
-#define SLOT_LETTER     ((volatile u8 *)0x0C7F500C)
+#define SLOT_LETTER     ((volatile u8 *)0x0C7F5010)
 #define SLOT_LUN        ((volatile u32 *)0x0C80527C)
-#define FAT_CACHE0      ((void *)0x0C7F5010)    /* 0x10084 bytes */
+#define FAT_CACHE0      ((void *)0x0C7F5014)    /* 0x10084 bytes */
 #define DIR_CACHE0      ((void *)0x0C805280)    /* 0x20000 bytes */
 #define DIR_SECT0       ((void *)0x0C825280)
 #define USB_MODE        C350_U32(0x0CDC0464)    /* 1 host (USB-A), 2 function (USB-B), 3 paused */
@@ -67,9 +67,9 @@ enum { MOUNTED, OFF, SWITCHING, LIST, MOUNTING, DETACHING, EXITING, SWITCH_VIA_H
 #define find_drive          C350_FN(0x0C01D63E, void *, (int letter))
 #define lun_get             C350_FN(0x0C01C9BA, void *, (int idx))
 #define ini_disk_sect       C350_FN(0x0C08EEF2, int, (u8 *vol, int letter, void *drv, u32 arg, int removable, int sector_size))
-#define ini_cache           C350_FN(0x0C08A590, int, (u8 *vol, void *cache, u32 size))
+#define ini_cache           C350_FN(0x0C08A574, int, (u8 *vol, void *cache, u32 size))
 #define ini_blk_cache_dir   C350_FN(0x0C08A7A0, int, (u8 *vol, void *buf, u32 size, int n, void *sect))
-#define refresh_cache       C350_FN(0x0C08AAF4, int, (u8 *vol))
+#define refresh_cache       C350_FN(0x0C08ABF4, int, (u8 *vol))
 #define set_partition       C350_FN(0x0C08E0EE, void, (u8 *vol, int idx))
 #define ct_mount_disk       C350_FN(0x0C08F1BC, int, (u8 *vol))
 #define drive_register      C350_FN(0x0C0F88D4, void, (int letter, int type, int a, int b))
