@@ -42,7 +42,6 @@ LOG = 0x0DDFE000
 POOL, PACKER, READER = 0x0C0654F4, 0x0C069058, 0x0C0653C0
 TICK = 0x0CD2DCC0
 LEVEL, EDITING, PANEL_TEST = 0x0C1CAF1A, 0x0C1CAF1D, 0x0C1CAF42
-TEXT_ROW1 = 0x0C9B87F3
 MSG = 0x0DDFD000                                          # strings of the interpreter tests
 BEAT_JUMP = ["beat_jump_keys", "beat_jump_utility_scroll", "beat_jump_utility_select",
              "beat_jump_utility_draw", "beat_jump_flash"]
@@ -144,7 +143,6 @@ def _mem(p):
     m.add(0x0CD48400, bytes(0xA00))
     m.add(TICK, bytes(4))
     m.add(PANEL_TEST, bytes(1))
-    m.add(TEXT_ROW1, bytes(16))
     _stub(m, PACKER, """
         mov.l   1f,r1
         mov.l   2f,r2
@@ -239,18 +237,27 @@ def test_key_task_forgets_an_old_message(p):
     assert _pack(p, m) == UNDER
 
 
-@pytest.mark.parametrize("addr,value", [(LEVEL, b"\2"), (LEVEL, b"\3"), (EDITING, b"\1"), (PANEL_TEST, b"\1"),
-                                        (TEXT_ROW1, b"USBLINK\0")],
-                         ids=["utility list", "utility value", "utility edit", "service screen", "drive list"])
+@pytest.mark.parametrize("addr,value", [(LEVEL, b"\2"), (LEVEL, b"\3"), (EDITING, b"\1"), (PANEL_TEST, b"\1")],
+                         ids=["utility list", "utility value", "utility edit", "service screen"])
 def test_lists_are_not_covered(p, addr, value):
     m = _mem(p)
-    if addr not in range(0x0C9B8500, 0x0C9B8B00):
-        m.write(TEXT_ROW1, bytes(8))
     _flash(p, m, "JUMP SIZE 8")
     m.write(addr, value)
     assert _pack(p, m) == UNDER
     m.write(addr, bytes(len(value)))
     assert _pack(p, m) == _cells("JUMP SIZE 8  ")
+
+
+def test_the_drive_list_covers_a_message(p):
+    """usbb_link's drive list has both rows; the message is back once an export is mounted."""
+    q = payloadbuild.build(["beat_jump", "loop_resize", "usbb_link"], "cdj350")
+    m = _mem(q)
+    m.add(0x0C7E4D00, bytes(0x400))
+    _flash(q, m, "JUMP SIZE 8")
+    m.put32(_sym(q, "usbb_link_status"), 3)               # LIST, no computer yet
+    assert _pack(q, m) == _cells("USB LINK     ")
+    m.put32(_sym(q, "usbb_link_status"), 1)               # OFF
+    assert _pack(q, m) == _cells("JUMP SIZE 8  ")
 
 
 # ---- live ----
