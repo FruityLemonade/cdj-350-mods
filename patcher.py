@@ -155,7 +155,7 @@ FEATURES = (
         "name": "BPM, key and match marks in lists",
         "card": "BPM, key and match marks in track lists",
         "mods": ("track_list",),
-        "what": "Shows the BPM or key a list is sorted by, and marks tracks that match the loaded one in key (=), BPM (:) or both (+). Played tracks get a star.",
+        "what": "Shows the BPM or key a list is sorted by. Marks tracks that fit the loaded one: = key, : BPM, + both. Played tracks get a star.",
         "note": "Works on tracks analysed in rekordbox",
         "emulatorOnly": True,
     },
