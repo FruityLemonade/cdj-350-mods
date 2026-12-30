@@ -51,7 +51,9 @@ int c350_ui_flag(u32 flag);                     /* 1 = set */
 void c350_ui_set_flag(u32 flag, int on);        /* changes the bit and saves the record */
 u32 c350_ui_field(u32 mask, u32 shift);         /* a multi-bit field of the flags */
 void c350_ui_set_field(u32 mask, u32 shift, u32 value);  /* ... and saves the record */
-int c350_ui_quantize(void);                     /* 1 = grid snapping on */
+int c350_ui_quantize(void);                     /* 1 = grid snapping on (QUANTIZE ON and armed) */
+extern volatile u8 c350_ui_quant_armed;         /* BPM LOCK + LOOP IN; not saved, 1 at power-on */
+void c350_quick_quantize(void);                 /* weak no-op without quant_loops */
 u32 c350_ui_quant_div(void);                    /* quantize size: 1, 2 or 4 points per beat */
 void c350_ui_set_quant_div(u32 div);            /* ... and saves the record */
 
@@ -79,6 +81,10 @@ void c350_ui_utility_row(const c350_ui_utility_item *it, char *out);
 
 /* ---- Shared key filter chain (pool 0x0C0C84A8 -> 0x0C0DC9B4) ---- */
 int c350_ui_keys(void);
+void c350_ui_copy(char *out, const char *text);
+/* 1 while usbb_link uses BPM LOCK as its sync button (USB link mode): a tap
+ * isn't given back to stock. */
+int c350_bpm_lock_taken(void);
 
 /* ---- Message in row 1 for 1.5 s ----
  * Call c350_ui_flash from the key task with static text (the pointer is kept;

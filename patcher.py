@@ -34,131 +34,149 @@ EXPERIMENTAL = (
     "loop_resize",
     "beat_jump",
     "waveform",
+    "wav_one_pass",
+    "loop_load_reset",
+    "auto_standby",
 )
 
 # What the site shows about each mod, biggest upgrade over stock first, in the
-# same form as cdj-850-mods' patcher.py. "switch" names the UTILITY items of a
-# mod, "emulatorOnly" marks one that has not run on a real CDJ-350 yet, and
-# "danger" is a warning that is repeated above the Patch button. A feature is
-# in every build that has its mods. UNLISTED mods are no upgrade to advertise:
+# same form as cdj-850-mods' patcher.py (its docs/site-guide.md has the rules).
+# Features that share a "card" line are one bullet point on the build cards.
+# "emulatorOnly" marks one that has not run on a real CDJ-350 yet, and "danger"
+# is a warning that is repeated above the Patch button. A feature is in every
+# build that has its mods. UNLISTED mods are no upgrade to advertise:
 # version_display only shows the custom version label.
 UNLISTED = ("version_display",)
 FEATURES = (
     {
         "group": "The big upgrades",
         "name": "Quantize",
+        "card": "Quantized loops that never drift",
         "mods": ("quant_loops",),
         "what": "Loop points, and CUE while paused, snap to the rekordbox grid. Loops never drift.",
-        "use": "Works on tracks analysed in rekordbox. Q SIZE sets 1, 1/2 or 1/4 beat.",
-        "switch": "QUANTIZE, Q SIZE",
+        "note": "Works on tracks analysed in rekordbox",
     },
     {
         "group": "The big upgrades",
         "name": "FLAC playback",
+        "card": "FLAC files",
         "mods": ("flac",),
         "what": "Plays stereo FLAC, 16 or 24 bit, at 44.1 or 48 kHz.",
-        "use": "Load it like any other track.",
     },
     {
         "group": "The big upgrades",
         "name": "Scrolling waveform",
+        "card": "Scrolling waveform with zoom",
         "mods": ("waveform",),
-        "what": "Shows a scrolling dot-bar waveform under the track title with three zoom levels.",
-        "use": "Turn the rotary selector past the phase meter to zoom between close, mid and medium views.",
+        "what": "A waveform under the track title, from rekordbox's analysis when the track has one, at three zoom levels.",
         "emulatorOnly": True,
     },
     {
         "group": "The big upgrades",
-        "name": "Play from your computer",
+        "name": "Link support",
+        "card": "Play from your computer, and link two decks with Beat Sync",
         "mods": ("usbb_link",),
-        "what": "Plays your computer's rekordbox library over one USB cable.",
-        "use": "Run the free USBdjLink app on the computer, then press USB and PC together.",
+        "what": "Play your computer's rekordbox library over one USB cable, and link two decks with Tempo Sync, Beat Sync and a phase meter.",
+        "emulatorOnly": True,
+    },
+    {
+        "group": "The big upgrades",
+        "name": "Stacked waveforms",
+        "card": "Both decks' waveforms on one display",
+        "mods": ("waveform", "usbb_link"),
+        "what": "With two decks linked, see the other deck's waveform upside down above your own. Beats that match stand above each other.",
         "emulatorOnly": True,
     },
     {
         "group": "The big upgrades",
         "name": "Beat Jump",
+        "card": "Beat Jump, and loops you can halve and double",
         "mods": ("beat_jump",),
-        "what": "Jumps 1 to 32 beats on the rekordbox grid. In a loop, it moves the loop. The display shows each jump.",
-        "use": "Hold BPM LOCK and press SEARCH. BPM LOCK + LOOP DIVIDE sets the size.",
-        "switch": "JUMP SIZE",
+        "what": "Jumps 1 to 32 beats on the rekordbox grid. In a loop, it moves the loop.",
         "emulatorOnly": True,
     },
     {
         "group": "Better every day",
         "name": "Exact BPM and key",
+        "card": "Exact BPM and key under the title, BPM up to 999",
         "mods": ("info_order",),
-        "what": "Shows the playing BPM and key, such as 128.23 8A, under the title. Title with artist and the rating are one turn away.",
-        "use": "Turn the rotary selector while a USB track is on the display.",
+        "what": "Shows the exact BPM and the key, such as 128.23 8A, under the track title. The rating is one turn away.",
     },
     {
         "group": "Better every day",
         "name": "Loop resize",
+        "card": "Beat Jump, and loops you can halve and double",
         "mods": ("loop_resize",),
-        "what": "Halves or doubles a playing loop, on the beat grid when the track has one. The display shows the new length.",
-        "use": "In a loop, press LOOP DIVIDE - or +.",
+        "what": "Halves or doubles a playing loop, on the beat grid when the track has one.",
         "emulatorOnly": True,
     },
     {
         "group": "Better every day",
         "name": "exFAT sticks",
+        "card": "exFAT sticks, 96 and 88.2 kHz files",
         "mods": ("exfat",),
-        "what": "Browses, plays from and saves to exFAT sticks (including clusters over 64 KB). Includes the cache-coherency freeze fix tested on a CDJ-850. Firmware updates still need FAT32.",
-        "use": "Insert the stick.",
+        "what": "Browses, plays from and saves to exFAT sticks.",
+        "note": "Firmware updates still need a FAT32 stick",
         "emulatorOnly": True,
     },
     {
         "group": "Better every day",
-        "name": "96 and 88.2 kHz WAV/AIFF",
+        "name": "96 and 88.2 kHz files",
+        "card": "exFAT sticks, 96 and 88.2 kHz files",
         "mods": ("hires",),
-        "what": "Plays high sample rate files that stock refuses to load.",
-        "use": "Load it like any other track.",
+        "what": "Plays high sample rate WAV, AIFF and FLAC files that stock refuses to load.",
+        "note": "Buffer can run short with the highest combinations, such as 96 kHz at 24 bit",
         "emulatorOnly": True,
     },
     {
         "group": "Better every day",
         "name": "WIDE tempo on USB",
+        "card": "±100% tempo on USB",
         "mods": ("tempo_wide",),
         "what": "±100% tempo range for USB tracks, as on CD.",
-        "use": "Press TEMPO RANGE until WIDE lights.",
         "emulatorOnly": True,
     },
     {
         "group": "Better every day",
         "name": "Played track marks",
+        "card": "Sort by key or BPM, played track marks",
         "mods": ("browse",),
-        "what": "Puts a * in front of tracks you've played for more than 20 seconds.",
-        "use": "Look for it in the USB track lists.",
+        "what": "Puts a * in front of tracks you've already played.",
     },
     {
         "group": "Better every day",
         "name": "Sort by key or BPM",
+        "card": "Sort by key or BPM, played track marks",
         "mods": ("browse",),
         "what": "Puts USB track lists in key or BPM order.",
-        "use": "Set SORT to DEFAULT, BPM or KEY.",
-        "switch": "SORT",
     },
     {
         "group": "Better every day",
         "name": "BPM up to 999",
+        "card": "Exact BPM and key under the title, BPM up to 999",
         "mods": ("bpm999",),
         "what": "Raises the BPM limit from 180, for the beat grid and BPM LOCK.",
-        "use": "Works by itself.",
     },
     {
         "group": "Small fixes and extras",
-        "name": "Less processor load for WAV",
-        "mods": ("wav_swap_half",),
-        "what": "Frees up processor time while these files play. Same sound.",
-        "use": "Works by itself.",
+        "name": "Auto standby",
+        "mods": ("auto_standby",),
+        "what": "The deck also goes to standby when a USB track has been paused for the time set in AUTO STANDBY.",
         "emulatorOnly": True,
     },
     {
         "group": "Small fixes and extras",
-        "name": "Less memory copying during USB playback",
-        "mods": ("cached_decode_buf", "pcm_zero_copy"),
-        "what": "Frees up more processor time, for every file type. Same sound.",
-        "use": "Works by itself.",
+        "name": "Improved playback performance",
+        "card": "Improved playback performance",
+        "mods": ("wav_swap_half", "wav_one_pass", "cached_decode_buf", "pcm_zero_copy"),
+        "what": "USB playback leaves the processor less to do. Same sound.",
+        "emulatorOnly": True,
+    },
+    {
+        "group": "Small fixes and extras",
+        "name": "No leftover loops",
+        "mods": ("loop_load_reset",),
+        "what": "Fixes RELOOP starting the previous track's loop on a new track.",
         "emulatorOnly": True,
     },
 )
@@ -171,20 +189,20 @@ FEATURES = (
 BUILDS = {
     "standard": {
         "title": "Standard build",
-        "version": "1.22",
-        "versionLine": "Ver 1.22",
+        "version": "1.24",
+        "versionLine": "Ver 1.24",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-350.",
         "mods": PROVEN,
     },
     "experimental": {
         "title": "Experimental build",
-        "version": "1.23",
-        "versionLine": "V1.23 (1.14)",
+        "version": "1.25",
+        "versionLine": "V1.25 (1.14)",
         "badge": "Emulator tested only",
         "description": (
-            "For trying what's next. Everything in the Standard build plus newer mods that haven't run "
-            "on a real CDJ-350 yet, including the scrolling waveform and exFAT with the freeze fix."
+            "For trying what's next. Everything in the Standard build plus newer mods "
+            "that haven't run on a real CDJ-350 yet."
         ),
         "mods": PROVEN + EXPERIMENTAL,
     },

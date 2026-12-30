@@ -55,7 +55,7 @@
               <fieldset id="builds">
                 <legend class="sr">Firmware build</legend>
               </fieldset>
-              <p class="hint"><a href="#features">Compare every feature</a> and how to use it.</p>
+              <p class="hint"><a href="#features">Compare every feature</a>, or read the <a href="https://github.com/FruityLemonade/cdj-350-mods/blob/main/CHANGELOG.md" target="_blank" rel="noopener">release notes</a>.</p>
               <button type="button" class="button go" id="to-file">Continue</button>
             </div>
           </li>
@@ -111,6 +111,10 @@
             <div class="step-body" hidden>
               <p class="note good" id="ready"></p>
               <a class="button go" id="download" download="C350MAIN.UPD">Download C350MAIN.UPD</a>
+              <div class="follow">
+                <p><strong>Want to help me out?</strong> I'm a DJ, and I make these mods for free. A follow on Instagram really helps me.</p>
+                <a class="button" href="https://www.instagram.com/dj_sittenlos/" target="_blank" rel="noopener">Follow @dj_sittenlos</a>
+              </div>
               <ol class="install">
                 <li><strong>Copy the file to a USB stick.</strong> The stick must be FAT32. Put <code>C350MAIN.UPD</code> at the top level, not in a folder. If your browser saved it as <code>C350MAIN (1).UPD</code>, rename it to <code>C350MAIN.UPD</code>.</li>
                 <li><strong>Turn the deck on while holding USB and RELOOP/EXIT.</strong> Start with the deck off and the stick out. Keep holding until the display shows DOWNLOAD.
@@ -127,8 +131,16 @@
                 <li><strong>Check it.</strong> Hold DISPLAY/UTILITY for a second and turn the rotary selector to the version. It should read <code id="version-check"></code>.</li>
               </ol>
               <p class="hint">The mods' own settings are in the same UTILITY menu, after the version.</p>
+              <section class="cheatsheet" id="cheatsheet" aria-labelledby="cheatsheet-title" hidden>
+                <h4 class="sr" id="cheatsheet-title">Button cheat sheet</h4>
+                <div class="cs-sheet" id="cheatsheet-content"></div>
+                <div class="cheatsheet-actions">
+                  <button type="button" class="button" id="cheatsheet-print">Print / Save PDF</button>
+                  <a class="button" id="cheatsheet-download">Download cheat sheet</a>
+                </div>
+              </section>
               <div class="follow">
-                <p><strong>Want to help me out?</strong> I'm a DJ, and I make these mods for free. A follow on Instagram really helps me.</p>
+                <p><strong>Enjoying the mods?</strong> A follow on Instagram is an easy way to say thanks, one DJ to another.</p>
                 <a class="button" href="https://www.instagram.com/dj_sittenlos/" target="_blank" rel="noopener">Follow @dj_sittenlos</a>
               </div>
             </div>
@@ -137,15 +149,83 @@
       </div>
     </section>
 
+    <section class="band display" aria-labelledby="clips-title">
+      <div class="wrap">
+        <h2 id="clips-title">See the mods on the display</h2>
+        <div class="clips">
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-zoom-still.webp">
+              <img src="__ASSET_PATH__/clip-zoom.webp" width="800" height="300" loading="lazy" alt="Deck display with a waveform under the track title, zooming out from 2.6 to 5 and 10 seconds and back in, past a break in the track">
+            </picture>
+            <figcaption><strong>Waveform.</strong> Turn the rotary selector to zoom. The long line is the playhead. Experimental only.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-link-still.webp">
+              <img src="__ASSET_PATH__/clip-link.webp" width="800" height="300" loading="lazy" alt="Deck display listing two drives on the computer, then opening one, picking a track and playing it">
+            </picture>
+            <figcaption><strong>Your computer's library.</strong> Pick a drive over USBdjLink, then browse and play. Experimental only.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-sync-still.webp">
+              <img src="__ASSET_PATH__/clip-sync.webp" width="800" height="300" loading="lazy" alt="Deck display with the beats of two linked decks in two rows. LOCK lights up, the tempo changes from 124 to 128 BPM and the two rows line up">
+            </picture>
+            <figcaption><strong>Beat Sync.</strong> With two decks on USBdjLink, hold BPM LOCK and press TEMPO RANGE. Experimental only.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-stacked-still.webp">
+              <img src="__ASSET_PATH__/clip-stacked.webp" width="800" height="300" loading="lazy" alt="Deck display with two scrolling waveforms. The other deck's hangs from the top row, this deck's stands on the bottom row, and their beats line up">
+            </picture>
+            <figcaption><strong>Stacked waveforms.</strong> The linked deck is on top, yours is below. Turn on past the phase meter. Experimental only.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-jump-still.webp">
+              <img src="__ASSET_PATH__/clip-jump.webp" width="800" height="300" loading="lazy" alt="Deck display showing BJUMP +4 twice and BJUMP -4 while the waveform jumps ahead and back">
+            </picture>
+            <figcaption><strong>Beat Jump.</strong> Hold BPM LOCK and press SEARCH to skip on the beat. Experimental only.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-loop-still.webp">
+              <img src="__ASSET_PATH__/clip-loop.webp" width="800" height="300" loading="lazy" alt="Deck display showing LOOP 8, 4, 2 and 1 as a loop is doubled and then halved three times">
+            </picture>
+            <figcaption><strong>Loop resize.</strong> LOOP DIVIDE + doubles the loop, − halves it. Experimental only.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-key-still.webp">
+              <img src="__ASSET_PATH__/clip-key.webp" width="800" height="300" loading="lazy" alt="Deck display with the exact BPM and the key under the title. As the tempo goes up, 7A becomes 2A">
+            </picture>
+            <figcaption><strong>BPM and key.</strong> Both follow the tempo slider. With MASTER TEMPO on, the key stays.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-sort-still.webp">
+              <img src="__ASSET_PATH__/clip-sort.webp" width="800" height="300" loading="lazy" alt="Deck display with a track list, SORT changed to BPM in the UTILITY menu, and the same list in BPM order with a star in front of the track that was played">
+            </picture>
+            <figcaption><strong>Sorted tracks.</strong> By BPM or key. The star marks what you've played.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-settings-still.webp">
+              <img src="__ASSET_PATH__/clip-settings.webp" width="800" height="300" loading="lazy" alt="Deck display with the UTILITY menu, going through QUANTIZE, Q SIZE, JUMP SIZE and SORT">
+            </picture>
+            <figcaption><strong>Settings on the deck.</strong> The mods have their own items in the UTILITY menu.</figcaption>
+          </figure>
+        </div>
+        <p class="hint">Recorded in the <a href="https://github.com/FruityLemonade/cdj-850-emulator">emulator</a> with demo tracks.</p>
+      </div>
+    </section>
+
     <section class="band features" id="features" aria-labelledby="features-title">
       <div class="wrap">
         <h2 id="features-title">What's in each build</h2>
-        <p class="lead">Some mods have settings in the UTILITY menu. Hold DISPLAY/UTILITY for a second, turn past the version to the item and press the rotary selector to change it.</p>
+        <p class="lead">Once your file is patched, you get a cheat sheet with the buttons and UTILITY settings for your build.</p>
         <div id="feature-groups"></div>
-        <figure>
-          <img src="__ASSET_PATH__/display.webp" width="1280" height="480" loading="lazy" alt="CDJ-350 display playing Never Gonna Give You Up, with 113.60 and the key 4B in the line below the title">
-          <figcaption>Exact BPM and key under the track title, in the <a href="https://github.com/FruityLemonade/cdj-850-emulator">emulator</a>.</figcaption>
-        </figure>
       </div>
     </section>
 
@@ -168,10 +248,10 @@
         <div>
           <h2 id="link-title">Play from your computer with USBdjLink</h2>
           <p class="lead">The Experimental build can play a rekordbox export straight from a Mac, Linux or Windows computer, as if its stick were in the deck. On the CDJ-350 this has only run in the emulator so far.</p>
-          <p class="hint">Linking two decks with Tempo Sync, Beat Sync and a phase meter is only on the <a href="https://fruitylemonade.github.io/cdj-850-mods/">CDJ-850</a>.</p>
+          <p class="hint">With two decks connected, hold BPM LOCK and press TEMPO RANGE to turn Beat Sync on or off. The phase meter then shows both decks' beats. One turn further, you see both waveforms.</p>
         </div>
         <ol class="plain">
-          <li>Install the Experimental build, and set up the free <a href="https://github.com/FruityLemonade/USBdjLink#quick-start">USBdjLink bridge</a> on the computer.</li>
+          <li>Install the Experimental build, and set up the free <a href="https://github.com/FruityLemonade/USBdjLink#quick-start">USBdjLink bridge</a> (0.3.0 or newer) on the computer.</li>
           <li>Run <code>cdj850-bridge link-usb</code> and plug in a rekordbox stick, or name an export folder.</li>
           <li>Connect the deck's rear USB-B port to the computer and press <strong>USB</strong> and <strong>PC</strong> together.</li>
           <li>Pick a drive with the rotary selector.</li>
@@ -184,7 +264,7 @@
         <h2 id="help-title">Good to know</h2>
         <details>
           <summary>What can go wrong?</summary>
-          <p>Custom firmware can cause playback problems or leave the deck unable to start. Don't cut the power or pull the stick during an update, keep the original file, and try a new build at home before you play out with it.</p>
+          <p>The main risk is a crash during playback. If anything goes wrong, you can install Pioneer's original update again. Overall, the risk is similar to any firmware update. The newer mods in the Experimental build have only run in the emulator so far. Don't cut the power or pull the stick during an update, keep the original file, and try a new build at home before you play out with it.</p>
         </details>
         <details>
           <summary>How do I update a deck that's already patched?</summary>
@@ -197,6 +277,10 @@
         <details>
           <summary>Does the page send anything?</summary>
           <p>Your firmware is checked and patched in the browser. When a patch finishes, the page adds one to the public total. That request carries no firmware data and no cookies.</p>
+        </details>
+        <details>
+          <summary>How can I contribute?</summary>
+          <p>All the code is on GitHub. The <a href="https://github.com/FruityLemonade/cdj-350-mods">mods repository</a> has every mod, this page and notes on how the firmware works. The <a href="https://github.com/FruityLemonade/cdj-850-emulator">emulator repository</a> lets you try a mod on your computer before it goes on a real deck. If you've built or fixed something, open a pull request. If you don't write code, <a href="#feedback">reporting how a build does on your deck</a> helps just as much.</p>
         </details>
       </div>
     </section>

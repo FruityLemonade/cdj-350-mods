@@ -15,14 +15,24 @@
  *                        meter: draws title + waveform instead while a
  *                        waveform view is chosen.
  *   waveform_info_scroll the INFO rotary (shared c350_info.c): clockwise past
- *                        the phase meter come the views CLOSE, MID and MEDIUM.
+ *                        the phase meter come the views CLOSE, MID and MEDIUM;
+ *                        on the USB link STACKED comes before them.
  *
- * Levels come from the 2400-sector PCM ring. Only slots between the oldest
+ * STACKED compares two decks on the USB link: the other deck's waveform hangs
+ * from the top of row 1, this deck's stands on the bottom of row 2, so that the
+ * peaks point at each other. Both show the same stretch of time around the
+ * playhead, at the speeds the decks play at: beats that are together line up.
+ *
+ * Analysed USB tracks are drawn from rekordbox's detailed waveform (wave_ext.c,
+ * ANLZ0000.EXT). Without one, and until it is read, the levels come from the
+ * 2400-sector PCM ring. Only slots between the oldest
  * kept sector and the write index are read: the decoder writes a slot's label,
  * then its audio, and moves the write index last (0x0C0B4B08), so those slots
  * are complete. A level is cached by the (track, frame) label of its slot.
  */
 #include "c350_info.h"
+#include "wave_ext.h"
+#include "c350_peer.h"
 
 #define WF_CELLS            13u
 #define WF_CELL_COLS        5u
@@ -44,6 +54,7 @@
 #define WF_VIEW_CLOSE       1u          /* 3 frames a column, 2.6 s */
 #define WF_VIEW_MID         2u          /* 6 frames a column, 5.2 s */
 #define WF_VIEW_MEDIUM      3u          /* 12 frames a column, 10.4 s */
+#define WF_VIEW_STACKED     4u          /* the other deck above this one, 3 frames a column */
 
 #define WF_SCANS_PER_PASS   100u        /* new sectors measured in one display pass */
 #define WF_REUSE_PASSES     8u          /* render again at least every 160 ms */
@@ -51,15 +62,18 @@
 #define WF_REF_MIN          24u         /* ... lowered to at most about -12 dBFS */
 #define WF_REF_SECTORS      150u        /* sounding sectors measured before lowering it */
 #define WF_KEY_VALID        0x80000000u
+#define WF_QUIET_2_DOTS     12u         /* -30 dBFS: 2 dots where the analysis has height 0 */
 
 volatile u32 waveform_on = 1;
 volatile u32 waveform_view;
 volatile u32 waveform_renders;          /* evidence: columns rendered */
 volatile u32 waveform_scans;            /* evidence: sectors measured */
+volatile u32 waveform_ext_renders;      /* evidence: columns drawn from the analysis */
 
 static u32 wf_slot_key[C350_PCM_RING_SLOTS];
 static u8 wf_slot_level[C350_PCM_RING_SLOTS];
 static u8 wf_cols[WF_COLS];             /* 0..7 dots */
+static u8 wf_peer_cols[WF_COLS];        /* the other deck's */
 
 static u32 wf_peak, wf_sounding;        /* of the current track */
 
@@ -69,7 +83,7 @@ typedef struct {
 static wf_track wf_cur;
 
 typedef struct {
-    u32 view, bin, write, oldest, ref;
+    u32 view, bin, write, oldest, ref, ext;
 } wf_inputs;
 static wf_inputs wf_last;
 static u32 wf_reuse;                    /* passes left that may keep wf_cols */
@@ -185,9 +199,10 @@ static s32 wf_ring_dist(u32 from, u32 to)
     return d < 0 ? d + (s32)C350_PCM_RING_SLOTS : d;
 }
 
-/* One column: the `step` frames from f0. 0 = none of them is buffered.
+/* One column: the `step` frames from f0. Returns how many of them are buffered,
+ * with their highest level and the sum of the levels.
  * *budget: how many sectors may still be measured in this pass. */
-static u32 wf_column(const wf_ring *r, s32 f0, s32 step, s32 read_frame, u32 ref, u32 *budget)
+static u32 wf_levels(const wf_ring *r, s32 f0, s32 step, s32 read_frame, u32 *budget, u32 *top, u32 *total)
 {
     s32 ahead = wf_ring_dist(r->read, r->write), behind = wf_ring_dist(r->oldest, r->read);
     u32 n = 0, sum = 0, max = 0, level;
@@ -226,6 +241,16 @@ static u32 wf_column(const wf_ring *r, s32 f0, s32 step, s32 read_frame, u32 ref
         if (level > max)
             max = level;
     }
+    *top = max;
+    *total = sum;
+    return n;
+}
+
+/* Dots of a column from the audio; 0 = none of it is buffered. */
+static u32 wf_column(const wf_ring *r, s32 f0, s32 step, s32 read_frame, u32 ref, u32 *budget)
+{
+    u32 max, sum, n = wf_levels(r, f0, step, read_frame, budget, &max, &sum);
+
     if (n == 0)
         return 0;
     /* wider columns lean towards the mean, or every one holds a kick */
@@ -236,9 +261,43 @@ static u32 wf_column(const wf_ring *r, s32 f0, s32 step, s32 read_frame, u32 ref
     return waveform_dots(max, ref);
 }
 
-static void wf_render(u32 view)
+/* Dots of a column from rekordbox's detailed waveform. Its lowest step starts
+ * 15 dB below the track's peak, so a quiet intro has height 0 like a silent gap:
+ * there the buffered audio tells the two apart (1 or 2 dots). */
+static u32 wf_ext_column(const wf_ring *r, s32 f0, s32 step, s32 read_frame, u32 *budget)
 {
-    s32 step = view == WF_VIEW_CLOSE ? 3 : view == WF_VIEW_MID ? 6 : 12;
+    u32 top = 0, sum = 0, audible = 0, h, max;
+    s32 f;
+
+    for (f = f0; f < f0 + step; f++) {
+        u32 v = f >= 0 ? waveform_ext_frame((u32)f) : 0u;
+
+        audible |= v & WF_EXT_AUDIBLE;
+        v &= 31u;
+        sum += v;
+        if (v > top)
+            top = v;
+    }
+    h = top;
+    if (step == 6)
+        h = (top * 2u + sum / 6u + 1u) / 3u;
+    else if (step == 12)
+        h = (top + sum * 2u / 12u + 1u) / 3u;
+    if (h != 0)
+        return waveform_ext_bar[h];
+    if (top != 0)
+        return 2;
+    if (audible == 0)
+        return 0;
+    if (wf_levels(r, f0, step, read_frame, budget, &max, &sum) == 0)
+        return 1;
+    return max == 0 ? 0u : max < WF_QUIET_2_DOTS ? 1u : 2u;
+}
+
+/* frame: where the playhead stands. */
+static void wf_render(u32 view, u32 frame)
+{
+    s32 step = view == WF_VIEW_MID ? 6 : view == WF_VIEW_MEDIUM ? 12 : 3;
     u32 budget = WF_SCANS_PER_PASS;
     s32 col, read_frame;
     wf_ring ring;
@@ -261,19 +320,26 @@ static void wf_render(u32 view)
 
     in.view = view;
     /* whole columns: a sound keeps its shape while it moves across the row */
-    in.bin = C350_PLAY_FRAME / (u32)step;
+    in.bin = frame / (u32)step;
     in.write = ring.write;
     in.oldest = ring.oldest;
     in.ref = wf_reference();
+    in.ext = waveform_ext_ready((int)t.track) ? waveform_ext_gen | 0x80000000u : 0u;
     if (wf_reuse && in.view == wf_last.view && in.bin == wf_last.bin && in.write == wf_last.write &&
-        in.oldest == wf_last.oldest && in.ref == wf_last.ref) {
+        in.oldest == wf_last.oldest && in.ref == wf_last.ref && in.ext == wf_last.ext) {
         wf_reuse--;
         return;
     }
     wf_last = in;
     read_frame = (s32)c350_ring_sector_to_frame((int)ring.read);
-    for (col = 0; col < WF_COLS; col++)
-        wf_cols[col] = (u8)wf_column(&ring, ((s32)in.bin + col - WF_PLAYHEAD) * step, step, read_frame, in.ref, &budget);
+    for (col = 0; col < WF_COLS; col++) {
+        s32 f0 = ((s32)in.bin + col - WF_PLAYHEAD) * step;
+
+        wf_cols[col] = (u8)(in.ext ? wf_ext_column(&ring, f0, step, read_frame, &budget)
+                                   : wf_column(&ring, f0, step, read_frame, in.ref, &budget));
+    }
+    if (in.ext)
+        waveform_ext_renders++;
     wf_reuse = budget ? WF_REUSE_PASSES : 0;
     waveform_renders++;
 }
@@ -299,8 +365,10 @@ static int wf_text_blank(const volatile u8 *text)
     return 1;
 }
 
-/* Columns of 0..7 dots to 13 cells; the playhead column is drawn inverted. */
-static void wf_draw_columns(volatile u8 *cells)
+/* Columns of 0..7 dots to 13 cells, standing on the bottom or, for the other
+ * deck, hanging from the top. The playhead is a line over the whole
+ * height; the columns beside it stay dark, so that it stands apart from the bars. */
+static void wf_draw_columns(volatile u8 *cells, const u8 *cols, int hanging)
 {
     u32 cell, c, row, bit;
 
@@ -308,10 +376,14 @@ static void wf_draw_columns(volatile u8 *cells)
         u8 out[WF_CELL_BYTES] = { 0 };
 
         for (c = 0; c < WF_CELL_COLS; c++) {
-            u32 col = cell * WF_CELL_COLS + c, dots = (1u << wf_cols[col]) - 1u;
+            u32 col = cell * WF_CELL_COLS + c, dots = (1u << cols[col]) - 1u;
 
+            if (hanging)
+                dots <<= WF_ROWS - cols[col];
             if (col == WF_PLAYHEAD)
-                dots ^= (1u << WF_ROWS) - 1u;
+                dots = (1u << WF_ROWS) - 1u;
+            else if (col + 1u == WF_PLAYHEAD || col == WF_PLAYHEAD + 1u)
+                dots = 0;
             for (row = 0; row < WF_ROWS; row++) {
                 if (dots & (1u << row)) {
                     bit = row * WF_CELL_COLS + (WF_CELL_COLS - 1u - c);
@@ -322,6 +394,112 @@ static void wf_draw_columns(volatile u8 *cells)
         for (c = 0; c < WF_CELL_BYTES; c++)
             cells[cell * WF_CELL_BYTES + c] = out[c];
     }
+}
+
+/* ---- the other deck ---- */
+
+int usbb_link_mode(void) __attribute__((weak, noinline));
+int usbb_link_mode(void) { return 0; }
+int usbb_peer_view(c350_peer_view *v) __attribute__((weak, noinline));
+int usbb_peer_view(c350_peer_view *v) { (void)v; return PEER_NONE; }
+u8 usbb_peer_frame(u32 frame) __attribute__((weak, noinline));
+u8 usbb_peer_frame(u32 frame) { (void)frame; return 0; }
+extern u8 usbb_peer_bar[32] __attribute__((weak));
+
+#define WF_STEP             (3 * (s32)PEER_FRAME)    /* a column in 1/64 frames */
+#define WF_COLUMN_MS        40u                      /* ... at 1.0x */
+#define WF_ANCHOR_REACH     (512 * (s32)PEER_FRAME)
+
+/* The other deck's place when this one was at `local`. Reports of it jitter by
+ * a frame or so; the picture moves on at the decks' speeds until it is more
+ * than that off, so that the bars keep their shape. */
+static struct {
+    s32 local, peer;
+    u32 ratio, gen;
+} wf_anchor;
+
+static s32 wf_peer_at(s32 delta, u32 ratio)
+{
+    return delta * (s32)ratio / (s32)PEER_RATIO_ONE;
+}
+
+static s32 wf_peer_place(const c350_peer_view *v)
+{
+    s32 delta = v->local - wf_anchor.local, place, off;
+
+    if (v->gen == wf_anchor.gen && v->ratio == wf_anchor.ratio && delta > -WF_ANCHOR_REACH &&
+        delta < WF_ANCHOR_REACH) {
+        place = wf_anchor.peer + wf_peer_at(delta, v->ratio);
+        off = v->peer - place;
+        if (off >= -3 * (s32)PEER_FRAME / 2 && off <= 3 * (s32)PEER_FRAME / 2)
+            return place;
+    }
+    wf_anchor.local = v->local;
+    wf_anchor.peer = v->peer;
+    wf_anchor.ratio = v->ratio;
+    wf_anchor.gen = v->gen;
+    return v->peer;
+}
+
+static u32 wf_peer_column(s32 from, s32 to)
+{
+    u32 top = 0, audible = 0;
+    s32 f = from >> 6, end = to >> 6;
+
+    if (end <= f)
+        end = f + 1;
+    for (; f < end; f++) {
+        u32 h = f >= 0 ? usbb_peer_frame((u32)f) : 0u;
+
+        audible |= h & WF_EXT_AUDIBLE;
+        h &= 31u;
+        if (h > top)
+            top = h;
+    }
+    return top ? usbb_peer_bar[top] : audible ? 1u : 0u;
+}
+
+/* The columns of row 1, over the same stretches of time as row 2's. */
+static void wf_render_peer(const c350_peer_view *v, int known)
+{
+    s32 first = (v->local / WF_STEP - WF_PLAYHEAD) * WF_STEP - v->local;    /* column 0 from now */
+    s32 col;
+
+    for (col = 0; col < WF_COLS; col++)
+        wf_peer_cols[col] = 0;
+    if (known == PEER_WAVE) {
+        s32 place = wf_peer_place(v);
+
+        for (col = 0; col < WF_COLS; col++)
+            wf_peer_cols[col] = (u8)wf_peer_column(place + wf_peer_at(first + col * WF_STEP, v->ratio),
+                                                   place + wf_peer_at(first + (col + 1) * WF_STEP, v->ratio));
+    } else if (known == PEER_BEATS) {
+        /* No waveform (yet): its beats, the first of the bar longer. */
+        u32 period = v->clock & 0xFFFFu, phase = v->clock >> 16 & 0xFFFu;
+        s32 beat;
+
+        for (beat = -8; beat < 24; beat++) {
+            s32 ms = (beat * 1024 - (s32)phase) * (s32)period / 1024;
+            s32 units = ms * (s32)v->speed / (s32)PEER_SPEED_ONE * (WF_STEP / 8) / (s32)(WF_COLUMN_MS / 8u);
+
+            if (units < first)
+                continue;
+            col = (units - first) / WF_STEP;
+            if (col < WF_COLS)
+                wf_peer_cols[col] = ((u32)beat & 3u) == 0u ? 7 : 4;
+        }
+    }
+}
+
+static void wf_draw_stacked(void)
+{
+    c350_peer_view v;
+    int known = usbb_peer_view(&v);
+
+    wf_render(WF_VIEW_STACKED, (u32)v.local / PEER_FRAME);
+    wf_render_peer(&v, known);
+    wf_draw_columns(WF_CELLS_ROW1, wf_peer_cols, 1);
+    wf_draw_columns(WF_CELLS_ROW2, wf_cols, 0);
 }
 
 /* ---- hooks ---- */
@@ -341,6 +519,8 @@ void waveform_meter(void)
 {
     u32 view = waveform_view, state = C350_PLAYER_STATE;
 
+    if (view == WF_VIEW_STACKED && !usbb_link_mode())
+        view = WF_VIEW_OFF;
     if (!waveform_on || view == WF_VIEW_OFF || !wf_meter_shown()) {
         WF_STOCK_METER();
         return;
@@ -350,30 +530,44 @@ void waveform_meter(void)
         WF_STOCK_METER();
         return;
     }
+    if (view == WF_VIEW_STACKED && wf_text_blank(WF_TEXT_ROW2)) {
+        wf_draw_stacked();
+        return;
+    }
     wf_draw_text(WF_CELLS_ROW1, WF_TEXT_ROW1);
     if (!wf_text_blank(WF_TEXT_ROW2)) { /* the firmware has text for the row */
         wf_draw_text(WF_CELLS_ROW2, WF_TEXT_ROW2);
         return;
     }
-    wf_render(view);
-    wf_draw_columns(WF_CELLS_ROW2);
+    wf_render(view, C350_PLAY_FRAME);
+    wf_draw_columns(WF_CELLS_ROW2, wf_cols, 0);
 }
 
 /* The INFO rotary (c350_info.c). Stock ends at page 2, the phase meter; the
- * waveform views follow it. 1 = the click is used up. */
+ * waveform views follow it, on the USB link STACKED first. 1 = the click is
+ * used up. */
 int waveform_info_scroll(u32 dir)
 {
+    u32 view = waveform_view, first = usbb_link_mode() ? WF_VIEW_STACKED : WF_VIEW_CLOSE;
+
     if (!waveform_on || C350_INFO_PAGE != 2) {
         waveform_view = WF_VIEW_OFF;
         return 0;
     }
     if (dir == 1u) {
-        if (waveform_view < WF_VIEW_MEDIUM)
-            waveform_view++;
+        if (view == WF_VIEW_OFF)
+            waveform_view = first;
+        else if (view == WF_VIEW_STACKED)
+            waveform_view = WF_VIEW_CLOSE;
+        else if (view < WF_VIEW_MEDIUM)
+            waveform_view = view + 1u;
         return 1;
     }
-    if (waveform_view == WF_VIEW_OFF)
+    if (view == WF_VIEW_OFF)
         return 0;
-    waveform_view--;
+    if (view == WF_VIEW_CLOSE && first == WF_VIEW_STACKED)
+        waveform_view = WF_VIEW_STACKED;
+    else
+        waveform_view = view == WF_VIEW_STACKED ? WF_VIEW_OFF : view - 1u;
     return 1;
 }

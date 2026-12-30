@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """CDJ-350 MAIN 1.14: USBdjLink core (USB+PC selects an export over USB-B).
 
-Ports the core SH7263 USB-B function-mode link, MSC mount/unmount flow,
-USB+PC entry, and 2-row FL drive-list UI. Dot-matrix phase meter, BEAT SELECT
-sync combos, and shared metadata are omitted on this initial CDJ-350 port.
+Ports the SH7263 USB-B function-mode link, MSC mount/unmount flow, USB+PC
+entry, the 2-row FL drive list, and two-deck Tempo and Beat Sync with BPM LOCK
+as the shift button (+ TEMPO RANGE sync, + MASTER TEMPO master), and eject with
+USB STOP. Shared metadata (cues, History, Tag List) is not ported.
 """
 from sigpatch import Anchor, PoolRedirect
 
-PAYLOAD_COMMON = ('c350_ui',)
+PAYLOAD_COMMON = ('c350_ui', 'c350_ring', 'c350_tick')
 
 MODS = {
     'usbb_link': PoolRedirect(
@@ -34,20 +35,29 @@ MODS = {
         old=0x0C0F6386,
         routine='payload:usbb_link_enter_source',
     ),
-    'usbb_link_keys': PoolRedirect(
-        what='USBdjLink: recognize USB+PC and handle the drive list controls (shared c350_ui_keys)',
+    'usbb_link_tick': PoolRedirect(
+        what='USBdjLink: USB+PC, the drive list and sync in the state tick, before the key handler (shared c350_tick)',
         target='main', fw_versions=('1.14',),
-        anchor=Anchor(sig=[0x3061, 0x9000, 0x3500, 0x8903, 0x0529, 0xE41B],
-                      index=12, literal=True),
-        old=0x0C0DC9B4,
-        routine='payload:c350_ui_keys',
+        # 0x0C0DA18E: movmu.l r10,@-r15; mov.l @(0x0C0DA240),r3; jsr/n @r3; mov.l; mov.b @r6,r0; cmp/eq #1,r0
+        anchor=Anchor(sig=[0x4AF0, 0xD32B, 0x434B, 0xD62B, 0x6060, 0x8801], index=1, literal=True),
+        old=0x0C0D9006,
+        routine='payload:c350_tick',
     ),
-    'usbb_link_display': PoolRedirect(
-        what='USBdjLink: show drive names and status on the 2-row FL display',
+    'usbb_tempo_pitch': PoolRedirect(
+        what='USBdjLink: supply the linked pitch to the stock playback speed calculation',
         target='main', fw_versions=('1.14',),
-        anchor=Anchor(sig=[0x4F26, 0xD62E, 0x6260, 0x2228, 0x8909, 0xD32D],
-                      index=12, literal=True),
-        old=0x0C0679CC,
-        routine='payload:usbb_link_display',
+        # 0x0C0D6250: mov #0,r6; mov #9,r4; mov.l @(0x0C0D6460),r2; jsr @r2; mov r6,r5; mov.l; mov.w r0,@r1
+        # (the pitch the speed is worked out from, each state tick).
+        anchor=Anchor(sig=[0xE600, 0xE409, 0xD282, 0x420B, 0x6563, 0xD182, 0x2101], index=2, literal=True),
+        old=0x0C0C62F8,
+        routine='payload:usbb_tempo_pitch',
+    ),
+    'usbb_tempo_flash': PoolRedirect(
+        what='USBdjLink: drive list, sync messages, readouts, LOCK sign, PC lamp and phase meter (shared c350_ui)',
+        target='main', fw_versions=('1.14',),
+        # 0x0C0653BA: jsr/n @r3; bsr; nop; mov.l @(0x0C0654F4),r3; jsr/n @r3; mov #0,r2; mov #20,r4
+        anchor=Anchor(sig=[0x434B, 0xBFA2, 0x0009, 0xD34C, 0x434B, 0xE200, 0xE414], index=3, literal=True),
+        old=0x0C069058,
+        routine='payload:c350_ui_panel_pack',
     ),
 }

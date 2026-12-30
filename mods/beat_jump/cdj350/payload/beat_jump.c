@@ -3,6 +3,7 @@
  * beat_jump (CDJ-350 MAIN 1.14): BPM LOCK (K2.2) acts as shift key:
  *   BPM LOCK + SEARCH + / -       Beat Jump +N / -N (or Loop Move when looping)
  *   BPM LOCK + LOOP DIVIDE + / -  Jump size up / down (1/2/4/8/16/32 beats)
+ *   BPM LOCK + LOOP IN            Quantize off / on (quant_loops, not saved)
  *   BPM LOCK tap (no combo)       Replays press edge to stock BPM LOCK
  *   UTILITY > JUMP SIZE           View / cycle jump size on the FL display
  */
@@ -34,6 +35,7 @@ volatile u32 beat_jump_last_why;
 static u8 bj_shift_held;
 static u8 bj_shift_used;
 static u8 bj_replay_tap;
+static u16 bj_taken_w7, bj_taken_w8;    /* combo keys stock must not see until they are up */
 
 static u32 bj_index(u32 n)
 {
@@ -284,6 +286,27 @@ static void bj_do(int dir)
 
 #define BJ_RAW_W7           C350_U16(0x0CD484A2)  /* 0x4000=DIV-, 0x8000=DIV+, 0x0001=BPM LOCK */
 #define BJ_RAW_W8           C350_U16(0x0CD484A4)  /* 0x0800=SEARCH-, 0x1000=SEARCH+ */
+#define BJ_W7_LOOP_IN       0x0800u
+#define BJ_W7_KEYS          (0xC000u | BJ_W7_LOOP_IN)
+#define BJ_W8_KEYS          0x1800u
+
+/* The K0 bits of these panel keys. */
+static u16 bj_k0(u16 w7, u16 w8)
+{
+    u16 k = 0;
+
+    if (w7 & 0x8000u)
+        k |= C350_K0_LOOP_DIV_PLUS;
+    if (w7 & 0x4000u)
+        k |= C350_K0_LOOP_DIV_MINUS;
+    if (w7 & BJ_W7_LOOP_IN)
+        k |= C350_K0_LOOP_IN;
+    if (w8 & 0x1000u)
+        k |= C350_K0_SEARCH_FWD;
+    if (w8 & 0x0800u)
+        k |= C350_K0_SEARCH_REV;
+    return k;
+}
 
 static u16 bj_prev_w7;
 static u16 bj_prev_w8;
@@ -292,14 +315,20 @@ int c350_beat_jump_keys(void)
 {
     u16 w7 = BJ_RAW_W7, w8 = BJ_RAW_W8;
     u16 p7 = bj_prev_w7, p8 = bj_prev_w8;
-    const u16 combo_mask = (u16)(C350_K0_SEARCH_FWD | C350_K0_SEARCH_REV |
-                                 C350_K0_LOOP_DIV_PLUS | C350_K0_LOOP_DIV_MINUS);
 
     bj_prev_w7 = w7;
     bj_prev_w8 = w8;
 
     if (!beat_jump_on)
         return 0;
+
+    if (w7 & 0x0001u) {
+        bj_taken_w7 |= w7 & BJ_W7_KEYS;
+        bj_taken_w8 |= w8 & BJ_W8_KEYS;
+    }
+    bj_taken_w7 &= w7;
+    bj_taken_w8 &= w8;
+    C350_KEY_K0 = (u16)(C350_KEY_K0 & ~bj_k0(bj_taken_w7, bj_taken_w8));
 
     if (bj_replay_tap) {
         bj_replay_tap = 0;
@@ -309,9 +338,7 @@ int c350_beat_jump_keys(void)
     }
 
     if (w7 & 0x0001u) {
-        /* Suppress BPM LOCK and any held combo key while checking for combos */
         C350_KEY_K2 = (u16)(C350_KEY_K2 & ~C350_K2_BPM_LOCK);
-        C350_KEY_K0 = (u16)(C350_KEY_K0 & ~combo_mask);
         if (!bj_shift_held) {
             bj_shift_held = 1u;
             bj_shift_used = 0;
@@ -330,11 +357,14 @@ int c350_beat_jump_keys(void)
             bj_shift_used = 1u;
             beat_jump_size = beat_jump_size <= 1u ? 1u : beat_jump_size >> 1;
             c350_ui_flash(bj_msg_size[bj_index(beat_jump_size)]);
+        } else if ((w7 & BJ_W7_LOOP_IN) && !(p7 & BJ_W7_LOOP_IN)) {
+            bj_shift_used = 1u;
+            c350_quick_quantize();
         }
         return 1;
     } else if (bj_shift_held) {
         bj_shift_held = 0;
-        if (!bj_shift_used)
+        if (!bj_shift_used && !c350_bpm_lock_taken())
             bj_replay_tap = 1u;  /* plain tap: pass through to stock BPM LOCK */
         bj_shift_used = 0;
     }

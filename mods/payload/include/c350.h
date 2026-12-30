@@ -29,17 +29,34 @@ typedef signed int s32;
 /* ---- Player, transport ---- */
 #define C350_IS_USB_MODE        C350_U8(0x0CD48D0E)  /* 1 = USB/data mode, 0 = CD */
 #define C350_SOURCE_INDEX       C350_U8(0x0CD48D06)  /* active source (0 = disc, 2 = USB) */
+#define C350_USB_MOUNTED        C350_U8(0x0CD48C2A)  /* 1 while a USB stick is mounted [emu] */
 #define C350_PLAYER_STATE_BASE  0x0CD48D11           /* + source index */
 #define C350_PLAYER_STATE       C350_U8(C350_PLAYER_STATE_BASE + C350_SOURCE_INDEX)
 #define C350_STATE_PLAYING      3
 #define C350_STATE_LOOPING      4
 #define C350_STATE_PAUSED_CDJ   5
 #define C350_STATE_CUED         6
+#define C350_UI_LOCK            C350_U8(0x0CD48C33)  /* 1 = most keys are off */
+#define C350_JOG_TOUCHED        C350_U8(0x0CD48BD7)  /* 1 while the jog top is touched (VINYL) */
 
 /* ---- BPM, pitch ---- */
 #define C350_BPM_BASE_TENTHS    C350_U16(0x0C9B8E24) /* 1280 = 128.0 BPM */
 #define C350_PITCH              C350_S16(0x0CD4853E) /* 1/100 %: fader top on +-10 = 1000 [emu] */
+#define C350_PITCH_WIDE         C350_U8(0x0CD4853A)  /* 1 = WIDE */
+#define C350_TEMPO_RANGE        C350_U8(0x0CD48BC5)  /* 1 6%, 2 10%, 3 16%, 4 WIDE */
+#define C350_DSP_TARGET_SPEED   C350_U32(0x0CD48468) /* 0x080000 = 1.0x */
+#define C350_SPEED_SUBSTATE     C350_U8(0x0CD48581)  /* 0 = normal play, non-zero = scratch/brake/ramp */
+#define C350_BPMLOCK_ACTIVE     C350_U8(0x0CD4843C)  /* 1 = locked to the master BPM */
+#define C350_BPMLOCK_EDIT       C350_U8(0x0CD4843D)  /* 1 = editing the master BPM */
 #define C350_MASTER_TEMPO       C350_U8(0x0CD48BC4)  /* 1 = MASTER TEMPO on [emu] */
+#define c350_bpm_lock_cmd       C350_FN(0x0C0C62F8, u32, (u32 cmd, u32 a, u32 b))
+
+/* The pitch the deck plays at: command 9 through the player's own pool word
+ * (0x0C0D6460), which usbb_link redirects while it follows another deck. */
+static inline s32 c350_effective_pitch(void)
+{
+    return C350_FN(C350_U32(0x0C0D6460u), s32, (u32, u32, u32))(9, 0, 0);
+}
 
 /* ---- Track records (the DB record of a track handle, 0x35C bytes) ---- */
 #define c350_record_of_track    C350_FN(0x0C06BD38, u32, (int track))
@@ -91,6 +108,8 @@ typedef signed int s32;
 #define C350_AUDIO_CD_MODE      C350_U8(0x0C7E4F78)   /* 1 = CD (MSF sector table), 0 = USB data [emu] */
 #define C350_AUDIO_ALT_FILL     C350_U8(0x0C7E4F1C)   /* 0 = the forward-fill branch of the loop-out test */
 #define C350_AUDIO_LOOP_PLAYING C350_U8(0x0C7E4F24)   /* set by the out-record builder 0x0C00A7E0 */
+#define C350_AUDIO_STATE        C350_U8(0x0C7E4ED7)   /* 3 = play, 4 = CDJ pause stutter, 5 = ready, 6 = cue */
+#define C350_AUDIO_REVERSE      C350_AUDIO_ALT_FILL   /* 0 = forward, 1 = reverse */
 #define C350_TICK_MS            C350_U32(0x0CD2DCC0)  /* +1 per 1 ms tick */
 
 /* ---- Keys (K0..K2 and previous copy at K0 + 8) ---- */
@@ -100,11 +119,25 @@ typedef signed int s32;
 #define C350_KEY_PREV_K0        C350_U16(0x0CD48510)
 #define C350_KEY_PREV_K1        C350_U16(0x0CD48512)
 #define C350_KEY_PREV_K2        C350_U16(0x0CD48514)
+#define C350_K0_REV             (1u << 15)
+#define C350_K0_CUE             (1u << 14)
+#define C350_K0_PLAY            (1u << 13)
+#define C350_K0_TRACK_NEXT      (1u << 3)
+#define C350_K0_TRACK_PREV      (1u << 2)
 #define C350_K0_SEARCH_FWD      (1u << 4)
 #define C350_K0_SEARCH_REV      (1u << 5)
+#define C350_K0_USB             (1u << 0)
+#define C350_K0_DISC            (1u << 1)
 #define C350_K0_LOOP_DIV_PLUS   (1u << 8)
 #define C350_K0_LOOP_DIV_MINUS  (1u << 9)
+#define C350_K0_LOOP_IN         (1u << 12)
+#define C350_K1_MASTER_TEMPO    (1u << 8)
+#define C350_K1_TEMPO           (1u << 9)   /* TEMPO RANGE */
+#define C350_K1_BACK            (1u << 3)
+#define C350_K2_PC              (1u << 0)
+#define C350_K2_MENU            (1u << 12)
 #define C350_K2_BPM_LOCK        (1u << 2)
+#define C350_K2_USB_STOP        (1u << 3)
 
 /* ---- Loops ---- */
 #define C350_LOOP_IN_SECTOR     C350_U16(0x0C7E4D5C)  /* in record +0x10: its ring sector */

@@ -9,6 +9,11 @@
 #define FLAC_STOCK_HEADER 0x0c000bc4
 #define FLAC_STOCK_PCM    0x0c0b2e46
 #define FLAC_STOCK_OPEN   0x0c0551f4
-/* 88.2 and 96 kHz FLAC is not offered on the CDJ-350 (not tested there). */
-#define FLAC_HIGH_RATES 0
-#define FLAC_WAV_READ_AHEAD 0
+/* 88.2 and 96 kHz need the hires mod (mods/hires): it lifts the rate gate and
+ * halves the rate. The reference is weak, so without hires in the build this is
+ * 0 and the open refuses such a file, as it does any unsupported FLAC. */
+extern int hires_track_check_rate(const void *track) __attribute__((weak));
+#define FLAC_HIGH_RATES (hires_track_check_rate != 0)
+/* Read ahead for a 96/88.2 kHz WAV or AIFF: while the hires filter is on. */
+extern unsigned hires_active(void) __attribute__((weak));
+#define FLAC_WAV_READ_AHEAD (hires_active != 0 && hires_active())

@@ -319,7 +319,7 @@ static u32 io_actual_x100(u32 rec)
 
     if (bpm100 == 0 && C350_REC_BPM_OK(rec))
         bpm100 = C350_REC_BPM100(rec);
-    return bpm100 ? info_order_x100(bpm100, C350_PITCH) : 0;
+    return bpm100 ? info_order_x100(bpm100, c350_effective_pitch()) : 0;
 }
 
 /* Pool 0x0C06842C (read at 0x0C068392, INFO page 1): stock returns the
@@ -336,7 +336,7 @@ u32 info_order_page1(int track)
     if (io_sub)
         info_order_rating_text(io_row, m ? m->rating : 0u);
     else if (info_order_bpm_key_text(io_row, io_actual_x100(rec), m ? m->key : nokey,
-                                     C350_MASTER_TEMPO == 1, C350_PITCH) == 0)
+                                     C350_MASTER_TEMPO == 1, c350_effective_pitch()) == 0)
         return c350_track_album(track);
     info_order_pages++;
     return (u32)io_row;

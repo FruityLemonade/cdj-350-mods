@@ -1,4 +1,3 @@
-#include "c350.h"
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * usbb_link: the USB drive C served by USBdjLink over the rear USB-B port.
@@ -25,7 +24,8 @@
  *                                 OUT endpoint addresses. A pending request
  *                                 is sent again.
  *   bulk IN  EP5 (0x85)           requests: magic 0x25609513, drive source,
- *                                 type (0 read, 1 write, 2 list), handle,
+ *                                 type (0 read, 1 write, 2 list, 4 eject),
+ *                                 handle,
  *                                 byte offset, length, as one 28-byte packet;
  *                                 a write's data follows in 64-byte packets.
  *   bulk OUT EP4 (0x04)           replies: magic 0x67446698, error, handle,
@@ -33,48 +33,49 @@
  *
  * Addresses: USBdjLink docs/cdj850-block-layer.md (MAIN 1.13).
  */
-
-
-
-
+#include "c350_ui.h"
+#include "beat_clock.h"
+#include "tempo_sync.h"
+#include "peer_wave.h"
 
 enum {
     SECTOR = 512, LETTER = 'C', MODE_HOST = 1, MODE_FUNCTION = 2,
-    TIMEOUT_MS = 5000, CHORD_MS = 250, RELEASE_MS = 60,
-    MAX_DRIVES = 8, NAME_UNITS = 32, MATRIX_ROWS = 3,
+    TIMEOUT_MS = 5000, HOLD_MS = 900, RELEASE_MS = 60,
+    MAX_DRIVES = 8, NAME_UNITS = 32,
     DRIVE_BYTES = 4 + NAME_UNITS * 2, LIST_BYTES = 4 + MAX_DRIVES * DRIVE_BYTES,
-    COMPUTER_DRIVE = 1, LIVE_LIST = 1, SHARE_METADATA = 2,
+    COMPUTER_DRIVE = 1, LIVE_LIST = 1, CAN_EJECT = 4, PEER_WAVEFORM = 8,
+    /* Stock USB STOP takes about this long on a USB-A stick. */
+    EJECT_HOLD_MS = 1500, EJECT_WAIT_MS = 30000, EJECT_POLL_MS = 100, EJECT_POLLS = 10,
+    NOTICE_MS = 3000, SAFE_NOTICE_MS = 10000,
 };
 
-enum { MOUNTED, OFF, SWITCHING, LIST, MOUNTING, DETACHING, EXITING, SWITCH_VIA_HOST };
+enum { MOUNTED, OFF, SWITCHING, LIST, MOUNTING, DETACHING, EXITING, SWITCH_VIA_HOST, EJECTING };
 
 /* --- MAIN 1.13 --- */
 #define VOL0            ((u8 *)0x0C805098)      /* slot 0 volume, 0x1E4 bytes */
 #define SLOT_STATE      ((volatile u32 *)0x0C825480)
-#define SLOT_LETTER     ((volatile u8 *)0x0C7F500C)
+#define SLOT_LETTER     ((volatile u8 *)0x0C7F5010)
 #define SLOT_LUN        ((volatile u32 *)0x0C80527C)
-#define FAT_CACHE0      ((void *)0x0C7F5010)    /* 0x10084 bytes */
+#define FAT_CACHE0      ((void *)0x0C7F5014)    /* 0x10084 bytes */
 #define DIR_CACHE0      ((void *)0x0C805280)    /* 0x20000 bytes */
 #define DIR_SECT0       ((void *)0x0C825280)
 #define USB_MODE        C350_U32(0x0CDC0464)    /* 1 host (USB-A), 2 function (USB-B), 3 paused */
 #define PANEL_SOURCES   C350_U16(0x0CD484A6)    /* w9: USB=1, DISC=2, PC=4 */
 #define PANEL_ENTER     (C350_U16(0x0CD484A0) & 0x0100u)
-#define ROTARY          C350_U16(0x0CD48496)
-#define C350_KEY_K0     C350_U16(0x0CD48508)
-#define C350_KEY_K1     C350_U16(0x0CD4850A)
-#define C350_KEY_K2     C350_U16(0x0CD4850C)
-#define C350_TEXT_MODE  C350_U8(0x0C9B816F)
-#define C350_TEXT_ROW1  ((volatile u8 *)0x0C9B87F3)
-#define C350_TEXT_ROW2  ((volatile u8 *)0x0C9B88F3)
-#define c350_text_copy  C350_FN(0x0C0679CC, u32, (u32, int))
-#define c350_keys_check C350_FN(0x0C0DC9B4, int, (void))
+#define PANEL_USB_STOP  (C350_U16(0x0CD484A2) & 0x0100u)
+#define ROTARY_NEW      C350_U16(0x0CD48524)    /* as the stock knob handler reads it */
+#define ROTARY_PREV     C350_U16(0x0CD48526)
+#define SELECT_KEYS     C350_U16(0x0CD48520)    /* knob press at bit 8 */
+#define PC_DISPLAY      C350_U8(0x0C1CAF42)     /* 1 = the stock PC mode screen */
+#define NAV_VIEW        C350_U8(0x0CD48BE1)     /* 1 = browsing */
+#define BROWSE_LEVEL    C350_U8(0x0C1CAF1A)
 
 #define find_drive          C350_FN(0x0C01D63E, void *, (int letter))
 #define lun_get             C350_FN(0x0C01C9BA, void *, (int idx))
 #define ini_disk_sect       C350_FN(0x0C08EEF2, int, (u8 *vol, int letter, void *drv, u32 arg, int removable, int sector_size))
-#define ini_cache           C350_FN(0x0C08A590, int, (u8 *vol, void *cache, u32 size))
+#define ini_cache           C350_FN(0x0C08A574, int, (u8 *vol, void *cache, u32 size))
 #define ini_blk_cache_dir   C350_FN(0x0C08A7A0, int, (u8 *vol, void *buf, u32 size, int n, void *sect))
-#define refresh_cache       C350_FN(0x0C08AAF4, int, (u8 *vol))
+#define refresh_cache       C350_FN(0x0C08ABF4, int, (u8 *vol))
 #define set_partition       C350_FN(0x0C08E0EE, void, (u8 *vol, int idx))
 #define ct_mount_disk       C350_FN(0x0C08F1BC, int, (u8 *vol))
 #define drive_register      C350_FN(0x0C0F88D4, void, (int letter, int type, int a, int b))
@@ -101,23 +102,7 @@ enum { MOUNTED, OFF, SWITCHING, LIST, MOUNTING, DETACHING, EXITING, SWITCH_VIA_H
 #define C350_UI_FLAG_USBB_LINK_OFF 0u
 #define C350_UI_FLAG_SHARE_METADATA 0u
 #define STOCK_CONFIG        ((const u8 *)0x0C1CAAFCu)
-#define TEMPO_REF_BPM_MASK  0x3FFFu
-#define TEMPO_REF_BUSY      0x4000u
-#define TEMPO_REF_GRANTED   0x8000u
-#define TEMPO_REF_ROLE      (TEMPO_REF_BUSY | TEMPO_REF_GRANTED)
-#define TEMPO_REF_MASTER    TEMPO_REF_ROLE
-#define TEMPO_REF_SUPPORTED 0x10000u
-#define TEMPO_REF_BEAT_CONTROL 0x20000u
-#define TEMPO_REF_REVISION  0x40000u
-#define PHASE_BEAT          1024u
-#define PHASE_BAR           (4u * PHASE_BEAT)
-#define PHASE_MASK          (PHASE_BAR - 1u)
-#define PHASE_MAX_AGE_MS    160u
-static inline u32 usbb_tempo_requested(void) { return 0; }
 static inline void shared_media_reset(int on) { (void)on; }
-static inline void shared_media_tick(void) {}
-static inline void usbb_tempo_tick(int a, u32 b, u32 c) { (void)a; (void)b; (void)c; }
-static inline void usbb_quantized_play_tick(int on) { (void)on; }
 static inline unsigned panel_encode_ascii(const u16 *src, u8 *dst, unsigned n)
 {
     unsigned i;
@@ -125,8 +110,6 @@ static inline unsigned panel_encode_ascii(const u16 *src, u8 *dst, unsigned n)
         dst[i] = (src[i] >= 0x20u && src[i] < 0x7Fu) ? (u8)src[i] : (u8)"?"[0];
     return i;
 }
-static volatile u16 rotary_prev;
-static volatile int enter_prev;
 
 #define USB_REG(off)    C350_U16(0xFFFC1C00u + (off))
 #define CFIFO           C350_U8(0xFFFC1C10u)
@@ -157,9 +140,9 @@ enum {
     STOCK_CONFIG_LEN = 198, CONFIG_LEN = 198 + 9 + 7 + 7,
     REQ_HELLO = 0x5BC0, REQ_STATE = 0x5DC0, STATE_BYTES = 64, REQ_GET_DESCRIPTOR = 0x0680, REQ_GET_INTERFACE = 0x0A81,
     REQ_SET_INTERFACE = 0x0B01, REQ_CLEAR_EP_FEATURE = 0x0102,
-    REQ_PHASE = 0x5EC0, PHASE_BYTES = 16, TEMPO_BYTES = 20, BEAT_CONTROL_BYTES = 24,
+    REQ_PHASE = 0x5EC0, REQ_WAVE = 0x5FC0, PHASE_BYTES = 16, TEMPO_BYTES = 20, BEAT_CONTROL_BYTES = 24,
     PHASE_CAPABILITY = 1, TEMPO_CAPABILITY = 2, BEAT_CONTROL_CAPABILITY = 4,
-    PERSIST_CAPABILITY = 8,
+    PERSIST_CAPABILITY = 8, WAVE_CAPABILITY = 16,
     HELLO_BYTES = 64, EP0_PACKET = 64,
     VALID = 0x0008, CTSQ_MASK = 7, DVSQ_MASK = 0x70, CONFIGURED = 0x30, VBUS_PRESENT = 0x80,
     BRDY = 0x0100, BEMP = 0x0400, CTRT = 0x0800,
@@ -185,7 +168,12 @@ enum {
 };
 
 enum { REQUEST_MAGIC = 0x25609513, REPLY_MAGIC = 0x67446698, HELLO_MAGIC = 0x55444A4C };
-enum { NBD_READ = 0, NBD_WRITE = 1, GET_DRIVES = 2, EXCHANGE_METADATA = 3 };
+enum { NBD_READ = 0, NBD_WRITE = 1, GET_DRIVES = 2, EXCHANGE_METADATA = 3, EJECT = 4, WAVE_UPLOAD = 5 };
+/* An eject request's sector: ask first, while the export is still mounted,
+ * then eject. The reply is one word. EJECT_NOW is repeated until it is not
+ * EJECT_BUSY. */
+enum { EJECT_ASK = 0, EJECT_NOW = 1 };
+enum { EJECT_BUSY = 1, EJECT_OK = 2, EJECT_IN_USE = 3, EJECT_FAILED = 4, EJECT_UNSUPPORTED = 5 };
 enum { IDLE, PENDING, POSTED, DONE };
 
 #define V32(vol, off)   (*(volatile u32 *)((vol) + (off)))
@@ -222,16 +210,12 @@ static volatile u32 phase_local_track, phase_local_flags;
 static volatile u32 phase_peer, phase_peer_at, tempo_reference;
 static volatile unsigned want_exit;
 static volatile unsigned cursor;
-__attribute__((unused)) static unsigned enter_held;
-__attribute__((unused)) static unsigned chord_state;
-__attribute__((unused)) static unsigned single_key;
-__attribute__((unused)) static u32 chord_deadline;
-__attribute__((unused)) static unsigned held_keys;
-__attribute__((unused)) static u32 key_seen_ms[2];
+static unsigned enter_held;
+static unsigned held_keys, chord_used;
+static u32 key_seen_ms[3], key_down_ms[3];
 static u32 list_retry;
+static unsigned peer_waveform;               /* the bridge passes waveforms on */
 static volatile unsigned live_list;
-__attribute__((unused)) static unsigned share_metadata;
-__attribute__((unused)) static u32 metadata_retry;
 static volatile unsigned reopen_browse;
 static volatile u32 mount_error_until;
 struct drive_row {
@@ -241,6 +225,18 @@ struct drive_row {
 };
 static struct drive_row drive_lists[2][MAX_DRIVES];
 static volatile unsigned drive_bank;
+
+static volatile unsigned can_eject;
+/* The drive USB STOP chose (UI task), until the poll task has ejected it. */
+static volatile unsigned eject_drive;
+static struct drive_row eject_row;
+static unsigned stop_state;
+static u32 stop_since, stop_seen;
+static u32 eject_deadline;
+static u32 eject_reply __attribute__((aligned(4)));
+/* The result of the last eject, on the display until notice_until; 0 = none. */
+static volatile unsigned notice;
+static volatile u32 notice_until;
 
 static u8 wire_list[LIST_BYTES] __attribute__((aligned(4)));
 static u8 check_buf[SECTOR] __attribute__((aligned(4)));
@@ -254,6 +250,11 @@ static int link_active(void)
 {
     return usbb_link_status != OFF && usbb_link_status != EXITING &&
            usbb_link_status != SWITCH_VIA_HOST;
+}
+
+int usbb_link_mode(void)
+{
+    return link_active();
 }
 
 static void pipe_restart(unsigned pipe)
@@ -327,7 +328,7 @@ static void rx_word(u32 w)
     }
     if (rx_hdr[1]) {
         finish(-1);
-    } else if (req.type != NBD_WRITE) {
+    } else if (req.type != NBD_WRITE && req.type != WAVE_UPLOAD) {
         rx_dst = req.buf;
         rx_left = req.bytes;
     } else {
@@ -539,7 +540,7 @@ static void post(void)
     put32(p + 24, req.bytes);
     rx_words = rx_left = rx_bytes = 0;
     in_src = req.buf;
-    in_left = req.type == NBD_WRITE || req.type == EXCHANGE_METADATA ? req.bytes : 0;
+    in_left = req.type == NBD_WRITE || req.type == EXCHANGE_METADATA || req.type == WAVE_UPLOAD ? req.bytes : 0;
     header_due = 1;
     req.state = POSTED;
     usbb_link_posts++;
@@ -658,7 +659,7 @@ static void serve_hello(u32 session)
     p[5] = IN_EP;
     p[6] = OUT_EP;
     p[7] = PHASE_CAPABILITY | TEMPO_CAPABILITY | BEAT_CONTROL_CAPABILITY |
-           PERSIST_CAPABILITY;
+           PERSIST_CAPABILITY | WAVE_CAPABILITY;
     usbb_link_hellos++;
     if (host_ready && host_session != session) {
         lost_host = 1;
@@ -735,6 +736,8 @@ static void serve_phase(u32 value, u32 index, unsigned length)
                 tempo_reference |= TEMPO_REF_BEAT_CONTROL;
                 if (value & 0x1000u)
                     tempo_reference |= TEMPO_REF_REVISION;
+                if (value & 0x8000u)
+                    tempo_reference |= TEMPO_REF_OFFER_BEAT;
             }
             flags = phase_local_flags;
             put32(phase_pkt + 20, mounted ? phase_local_track : 0);
@@ -859,6 +862,16 @@ static int link_setup(int configured)
             serve_phase(value, index, length);
         else
             DCPCTR = PID_STALL;
+        return 1;
+    }
+    if (request == REQ_WAVE && link_active()) {
+        INTSTS0 = (u16)~(CTRT | VALID);
+        if (configured && host_ready && length == WAVE_BYTES) {
+            usbb_wave_serve(value << 16 | index, phase_pkt);
+            ep0_in(phase_pkt, WAVE_BYTES);
+        } else {
+            DCPCTR = PID_STALL;
+        }
         return 1;
     }
     if (request != REQ_HELLO)
@@ -1009,6 +1022,16 @@ static int xfer(u32 type, unsigned drive, u32 sector, u8 *buf, u32 bytes)
     return r;
 }
 
+int usbb_link_xfer(u32 type, unsigned drive, u32 sector, u8 *buf, u32 bytes)
+{
+    return xfer(type, drive, sector, buf, bytes);
+}
+
+int usbb_link_leaving(void)
+{
+    return usbb_link_status != MOUNTED || lost_host || want_exit || eject_drive;
+}
+
 /* Dispatcher cmd 7 (0x0C01D10A): the stock media check, over the link. */
 static int media_check(u8 *vol)
 {
@@ -1057,6 +1080,7 @@ int usbb_link_driver(u8 *vol, int cmd, u32 sector, u8 *buf, u32 count)
  * directly since it has no MSC LUN. Keep its drive ID until files are closed. */
 static void release_volume(int mounted)
 {
+    usbb_wave_reset();
     shared_media_reset(0);
     SLOT_STATE[0] = 0;
     if (find_drive(LETTER)) {
@@ -1126,8 +1150,65 @@ static int fetch_drives(void)
         if (wire_list[4 + i * DRIVE_BYTES] != COMPUTER_DRIVE || !list_source(i))
             return -1;
     live_list = wire_list[1] & LIVE_LIST;
-    share_metadata = wire_list[1] & SHARE_METADATA;
+    can_eject = wire_list[1] & CAN_EJECT;
+    peer_waveform = wire_list[1] & PEER_WAVEFORM;
     return count;
+}
+
+static int notice_shown(void)
+{
+    return notice && (s32)(C350_TICK_MS - notice_until) < 0;
+}
+
+/* Ends the eject and says how it went. */
+static void eject_done(unsigned result)
+{
+    u32 sr = irq_save();
+
+    notice_until = C350_TICK_MS + (result == EJECT_OK ? SAFE_NOTICE_MS : NOTICE_MS);
+    notice = result;
+    eject_drive = 0;
+    irq_restore(sr);
+}
+
+static unsigned eject_call(unsigned step)
+{
+    if (xfer(EJECT, eject_drive, step, (u8 *)&eject_reply, sizeof(eject_reply)))
+        return EJECT_FAILED;
+    return eject_reply;
+}
+
+/* Whether the computer lets the mounted export go. Nothing has stopped yet, so
+ * a refusal leaves the deck playing. */
+static int eject_allowed(void)
+{
+    unsigned result = eject_call(EJECT_ASK);
+
+    if (result != EJECT_OK)
+        eject_done(result);
+    return result == EJECT_OK;
+}
+
+/* With the export detached here: the computer unmounts the stick. */
+static void eject_poll(void)
+{
+    unsigned i, result = EJECT_BUSY;
+
+    for (i = 0; i < EJECT_POLLS && result == EJECT_BUSY; i++) {
+        if (i)
+            delay_ms(EJECT_POLL_MS);
+        if (want_exit || lost_host || (s32)(C350_TICK_MS - eject_deadline) >= 0)
+            result = EJECT_FAILED;
+        else
+            result = eject_call(EJECT_NOW);
+    }
+    if (result == EJECT_BUSY)
+        return;
+    eject_done(result);
+    usbb_link_drives = 0;
+    cursor = 0;
+    list_retry = C350_TICK_MS;
+    usbb_link_status = LIST;
 }
 
 static void stop_link(void)
@@ -1147,17 +1228,6 @@ static void stop_link(void)
     pipe_ready = host_ready = 0;
     irq_restore(sr);
     usb_task_enter_source();
-}
-
-static u8 combo_armed;
-static void put_row(volatile u8 *dst, const char *s)
-{
-    unsigned i = 0;
-    while (s[i] && i < 15u) {
-        dst[i] = (u8)s[i];
-        i++;
-    }
-    dst[i] = 0;
 }
 
 static void show_drives(unsigned count)
@@ -1198,7 +1268,7 @@ void *usbb_link_poll(int idx)
             usbb_link_status = LIST;
         break;
     case MOUNTING:
-        if (!C350_U32(0x0CDC2B20) && host_ready && !want_exit && !lost_host) {
+        if (!C350_USB_MOUNTED && host_ready && !want_exit && !lost_host) {
             usbb_link_mount_error = mount();
             if (!usbb_link_mount_error) {
                 usbb_link_status = MOUNTED;
@@ -1220,9 +1290,17 @@ void *usbb_link_poll(int idx)
             if (count >= 0) {
                 for (i = 0; i < count && list_source(i) != usbb_link_drive; i++)
                     ;
-                if (i == count)
+                if (i == count) {
+                    reopen_browse = 1;
                     usbb_link_status = DETACHING;
+                }
             }
+        }
+        if (usbb_link_status == MOUNTED && eject_drive && !lost_host && !want_exit &&
+            eject_allowed()) {
+            /* The stock UI may be on the playback screen of the ejected stick. */
+            reopen_browse = 1;
+            usbb_link_status = DETACHING;
         }
         if (usbb_link_status == DETACHING || lost_host || want_exit) {
             release_volume(1);
@@ -1232,7 +1310,16 @@ void *usbb_link_poll(int idx)
                 list_retry = C350_TICK_MS;
             }
             usbb_link_status = LIST;
+            if (lost_host || want_exit) {
+                eject_drive = 0;
+            } else if (eject_drive) {
+                eject_deadline = C350_TICK_MS + EJECT_WAIT_MS;
+                usbb_link_status = EJECTING;
+            }
         }
+        break;
+    case EJECTING:
+        eject_poll();
         break;
     case EXITING:
         if (USB_MODE == MODE_HOST) {
@@ -1241,6 +1328,8 @@ void *usbb_link_poll(int idx)
         }
         break;
     }
+    if (peer_waveform && !usbb_link_leaving())
+        usbb_wave_exchange();
     if (usbb_link_status == LIST) {
         if (lost_host) {
             usbb_link_drives = 0;
@@ -1267,81 +1356,251 @@ void usbb_link_enter_source(void)
         usb_task_enter_source();
 }
 
-u32 usbb_link_display(u32 mode, int arg);
-
-int c350_usbb_link_keys_ui(void)
+/* The first list of the export: BACK there returns to the drive list. */
+static int at_export_root(void)
 {
-    u16 src = PANEL_SOURCES;
-    int enter = PANEL_ENTER != 0;
-    int enter_edge = enter && !enter_prev;
-    u32 sr;
-    enter_prev = enter;
+    return C350_SOURCE_INDEX == 2 && NAV_VIEW == 1 && BROWSE_LEVEL <= 1;
+}
 
-    /* USB (bit 0) + PC (bit 2) held together toggles USBdjLink */
-    if ((src & 0x05u) == 0x05u && !combo_armed) {
-        combo_armed = 1;
-        if (usbb_link_status == OFF) {
-            want_exit = 0;
-            lost_host = 0;
-            cursor = 0;
-            usbb_link_drives = 0;
-            list_retry = C350_TICK_MS;
-            rotary_prev = ROTARY;
-            usbb_link_status = SWITCH_VIA_HOST;
-            usbb_link_display(3, 2);
-        } else if (usbb_link_status == LIST || usbb_link_status == MOUNTED) {
-            want_exit = 1;
-        }
-    } else if ((src & 0x05u) != 0x05u) {
-        combo_armed = 0;
+static void start_link(void)
+{
+    list_retry = C350_TICK_MS;
+    live_list = 0;
+    can_eject = 0;
+    eject_drive = 0;
+    notice = 0;
+    reopen_browse = 0;
+    usbb_link_mount_error = 0;
+    if (USB_MODE == MODE_HOST) {
+        usbb_link_status = SWITCHING;
+        usb_task_pc_switch();
+    } else {
+        /* Restart enumeration even when the deck was already in stock PC mode. */
+        usbb_link_status = SWITCH_VIA_HOST;
+        usb_task_enter_source();
     }
+    PC_DISPLAY = 0;
+    C350_UI_LOCK = 0;
+    player_enter_usb();
+}
 
-    if (usbb_link_status == LIST) {
-        sr = irq_save();
-        if (usbb_link_drives && !want_exit && !lost_host) {
-            int next = (int)cursor + (s16)(ROTARY - rotary_prev);
-            cursor = next < 0 ? 0u : (unsigned)next >= usbb_link_drives ? usbb_link_drives - 1 : (unsigned)next;
-            if (enter_edge && !C350_U32(0x0CDC2B20)) {
-                usbb_link_drive = drive_lists[drive_bank][cursor].source;
-                usbb_link_mount_error = 0;
-                usbb_link_status = MOUNTING;
-            }
+enum { USB_KEY = 1, DISC_KEY = 2, PC_KEY = 4, CHORD_KEYS = USB_KEY | PC_KEY };
+
+/* PANEL_SOURCES is the newest panel frame. A real key bounces: one empty frame
+ * in a held press must not end the gesture. A key counts as released after
+ * RELEASE_MS without it. */
+static unsigned debounce_keys(unsigned keys)
+{
+    unsigned i;
+    u32 now = C350_TICK_MS;
+
+    for (i = 0; i < 3; i++) {
+        unsigned bit = 1u << i;
+
+        if (keys & bit) {
+            if (!(held_keys & bit))
+                key_down_ms[i] = now;
+            key_seen_ms[i] = now;
+            held_keys |= bit;
+        } else if ((held_keys & bit) && now - key_seen_ms[i] >= RELEASE_MS) {
+            held_keys &= ~bit;
         }
-        irq_restore(sr);
-        rotary_prev = ROTARY;
+    }
+    return held_keys;
+}
+
+/* The CDJ-350's source keys act after a hold of one second, so the second key
+ * of USB+PC comes in time: taking both keys away is a release to stock, which
+ * ends the hold. On the link the keys are ours, and USB or DISC held as long as
+ * for stock leaves it. */
+static void source_keys(void)
+{
+    unsigned keys = debounce_keys(PANEL_SOURCES & (CHORD_KEYS | DISC_KEY));
+    int link = usbb_link_status != OFF;
+
+    if (!keys)
+        chord_used = 0;
+    if ((keys & CHORD_KEYS) == CHORD_KEYS && !chord_used) {
+        chord_used = 1;
+        if (link)
+            want_exit = 1;
+        else if (USB_MODE)
+            start_link();
+    } else if (link && !chord_used &&
+               (((keys & USB_KEY) && C350_TICK_MS - key_down_ms[0] >= HOLD_MS) ||
+                ((keys & DISC_KEY) && C350_TICK_MS - key_down_ms[1] >= HOLD_MS))) {
+        chord_used = 1;
+        want_exit = 1;
+    }
+    if (link || chord_used) {
+        C350_KEY_K0 &= ~(C350_K0_USB | C350_K0_DISC);
+        C350_KEY_K2 &= ~C350_K2_PC;
+    }
+}
+
+enum { STOP_UP, STOP_HELD, STOP_USED };
+
+/* USB STOP held for EJECT_HOLD_MS, once a press. Reads the newest panel frame
+ * and bridges its bounces, as debounce_keys does. */
+static int stop_held(void)
+{
+    u32 now = C350_TICK_MS;
+
+    if (PANEL_USB_STOP) {
+        stop_seen = now;
+        if (stop_state == STOP_UP) {
+            stop_state = STOP_HELD;
+            stop_since = now;
+        } else if (stop_state == STOP_HELD && now - stop_since >= EJECT_HOLD_MS) {
+            stop_state = STOP_USED;
+            return 1;
+        }
+    } else if (now - stop_seen >= RELEASE_MS) {
+        stop_state = STOP_UP;
     }
     return 0;
 }
 
-u32 usbb_link_display(u32 mode, int arg)
+/* The mounted export, or the one shown in the drive list. */
+static void start_eject(void)
+{
+    unsigned i, j, drive;
+    u32 sr;
+
+    if (usbb_link_status == LIST && notice_shown()) {
+        notice = 0;             /* the list is hidden: do not eject from it unseen */
+        return;
+    }
+    sr = irq_save();
+    if (can_eject && !eject_drive && usbb_link_drives && host_ready && !want_exit && !lost_host &&
+        (usbb_link_status == MOUNTED || usbb_link_status == LIST)) {
+        drive = usbb_link_status == MOUNTED ? usbb_link_drive
+                                            : drive_lists[drive_bank][cursor].source;
+        for (i = 0; i < usbb_link_drives; i++) {
+            const struct drive_row *row = &drive_lists[drive_bank][i];
+
+            if (row->source != drive)
+                continue;
+            eject_row.source = row->source;
+            eject_row.len = row->len;
+            for (j = 0; j < row->len; j++)
+                eject_row.name[j] = row->name[j];
+        }
+        notice = 0;
+        eject_drive = drive;
+        if (usbb_link_status == LIST) {
+            eject_deadline = C350_TICK_MS + EJECT_WAIT_MS;
+            usbb_link_status = EJECTING;
+        }
+    }
+    irq_restore(sr);
+}
+
+/* From the shared state tick (common/c350_tick.c), before the key handler. */
+void usbb_link_tick(void)
+{
+    unsigned enter = PANEL_ENTER, enter_edge = enter && !enter_held, count;
+    u32 now = C350_TICK_MS, bpm, clock, peer, reference, sr;
+    int next;
+
+    enter_held = enter;
+    source_keys();
+    if (stop_held())
+        start_eject();
+    if (usbb_link_status != OFF)
+        C350_KEY_K2 &= ~C350_K2_USB_STOP;
+    if (usbb_link_status == MOUNTED) {
+        /* Resolve queued Play before a lost reference can clear sync state. */
+        usbb_quantized_play_tick(host_ready && !lost_host && !want_exit);
+        if (now - phase_local_at >= 10u) {
+            reference = usbb_tempo_reference(&peer);
+            usbb_tempo_tick(1, reference, peer);
+            clock = usbb_phase_sample(&bpm);
+            sr = irq_save();
+            phase_local = clock;
+            phase_local_bpm = bpm;
+            phase_local_flags = usbb_tempo_flags();
+            phase_local_track = USBB_LOADED_TRACK;
+            phase_local_at = now;
+            irq_restore(sr);
+            usbb_wave_tick();
+        }
+        if ((C350_KEY_K1 & ~C350_KEY_PREV_K1 & C350_K1_BACK) && at_export_root()) {
+            C350_KEY_K1 &= ~C350_K1_BACK;
+            usbb_link_status = DETACHING;
+        }
+        return;
+    }
+    phase_local = 0;
+    phase_local_flags = 0;
+    phase_peer = 0;
+    tempo_reference = 0;
+    usbb_tempo_tick(0, 0, 0);
+    usbb_quantized_play_tick(0);
+    if (usbb_link_status == OFF)
+        return;
+    SELECT_KEYS &= ~0x100u;
+    C350_KEY_K1 &= ~C350_K1_BACK;
+    C350_KEY_K2 &= ~C350_K2_MENU;
+    sr = irq_save();
+    count = usbb_link_drives;
+    if (notice_shown() && usbb_link_status == LIST && (enter_edge || ROTARY_NEW != ROTARY_PREV)) {
+        notice = 0;             /* the first key only closes the message */
+    } else if (usbb_link_status == LIST && count && !want_exit && !lost_host) {
+        next = (int)cursor + (s16)(ROTARY_NEW - ROTARY_PREV);
+        cursor = next < 0 ? 0u : (unsigned)next >= count ? count - 1 : (unsigned)next;
+        if (enter_edge && !C350_USB_MOUNTED) {
+            usbb_link_drive = drive_lists[drive_bank][cursor].source;
+            usbb_link_mount_error = 0;
+            usbb_link_status = MOUNTING;
+        }
+    }
+    irq_restore(sr);
+    ROTARY_PREV = ROTARY_NEW;
+}
+
+static void copy_drive(char *row, const struct drive_row *d, unsigned room)
+{
+    unsigned i;
+
+    for (i = 0; i < d->len && i < room; i++)
+        row[i] = (char)d->name[i];
+    row[i] = '\0';
+}
+
+/* The drive list or a status line instead of both rows, drawn into the dots at
+ * the end of the display pass (link_display.c); 0 = stock has the display. */
+int usbb_link_rows(char *row1, char *row2)
 {
     int state = usbb_link_status;
-    if (state == OFF || state == MOUNTED)
-        return c350_text_copy(mode, arg);
-
     int mount_error = usbb_link_mount_error &&
                       (s32)(C350_TICK_MS - mount_error_until) < 0;
-    int list = state == LIST && usbb_link_drives && !mount_error;
-    char line[16];
-    unsigned i = 0;
+    unsigned result = notice;
+    int noticed = notice_shown() && (state == MOUNTED || state == LIST);
+    const char *text;
 
-    C350_TEXT_MODE = 3;
-    put_row(C350_TEXT_ROW1, "USBLINK");
-    if (list) {
-        const struct drive_row *d = &drive_lists[drive_bank][cursor];
-        line[0] = (char)0x81; /* browse cursor */
-        for (i = 0; i < d->len && i < 12u; i++)
-            line[1 + i] = (char)d->name[i];
-        line[1 + i] = 0;
-        put_row(C350_TEXT_ROW2, line);
-    } else if (state == MOUNTING || state == DETACHING) {
-        put_row(C350_TEXT_ROW2, "PLEASE WAIT");
-    } else if (state == EXITING) {
-        put_row(C350_TEXT_ROW2, "USB");
-    } else if (mount_error) {
-        put_row(C350_TEXT_ROW2, "CANNOT MOUNT");
-    } else {
-        put_row(C350_TEXT_ROW2, "NO DEVICE");
+    if (state == OFF || (state == MOUNTED && !noticed))
+        return 0;
+    if (noticed && result == EJECT_OK) {
+        c350_ui_copy(row1, "SAFE TO");
+        c350_ui_copy(row2, "REMOVE");
+        return 1;
     }
-    return c350_text_copy(3, 2);
+    if (noticed || state == EJECTING) {
+        copy_drive(row1, &eject_row, C350_UI_ROW_CHARS);
+        c350_ui_copy(row2, state == EJECTING ? "EJECTING" :
+                           result == EJECT_IN_USE ? "STILL IN USE" :
+                           result == EJECT_UNSUPPORTED ? "CANNOT EJECT" : "EJECT FAILED");
+        return 1;
+    }
+    c350_ui_copy(row1, "USB LINK");
+    if (state == LIST && usbb_link_drives && !mount_error) {
+        row2[0] = '>';
+        copy_drive(row2 + 1, &drive_lists[drive_bank][cursor], C350_UI_ROW_CHARS - 1u);
+        return 1;
+    }
+    text = state == MOUNTING || state == DETACHING ? "PLEASE WAIT" :
+           state == EXITING ? "USB" : mount_error ? "CANNOT MOUNT" : "NO DEVICE";
+    c350_ui_copy(row2, text);
+    return 1;
 }

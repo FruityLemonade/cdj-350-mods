@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """waveform on the CDJ-350 MAIN 1.14: a scrolling waveform under the title.
 
-Code is C in payload/waveform.c (shared SDRAM payload); the patches are two
+Code is C in payload/waveform.c (shared SDRAM payload); the patches are three
 pool-word redirects, no cave bytes.
 
 * waveform: pool 0x0C05FCB4 (the phase meter 0x0C0675CC, read at 0x0C05FC74 in
@@ -10,10 +10,13 @@ pool-word redirects, no cave bytes.
 * waveform_scroll: pool 0x0C0C9048 (info_page_scroll 0x0C0D664A, read at
   0x0C0C8F8A), shared with info_order through payload/common/c350_info.c: the
   waveform views follow the phase meter on the INFO rotary.
+* waveform_tick: pool 0x0C0DA240 (0x0C0D9006, the first call of the state tick
+  0x0C0DA18E): reads rekordbox's detailed waveform of the loaded track
+  (payload/wave_ext.c).
 """
 from sigpatch import Anchor, PoolRedirect
 
-PAYLOAD_COMMON = ('c350_info',)
+PAYLOAD_COMMON = ('c350_info', 'c350_tick')
 
 
 def _redirect(what, sig, index, old, routine):
@@ -33,4 +36,9 @@ MODS = {
         'waveform: views after the phase meter on the INFO rotary (shared c350_info)',
         [0x34F1, 0x4018, 0x35F1, 0x401C, 0xDD2E, 0xD32F, 0x434B], 5,
         0x0C0D664A, 'c350_info_scroll'),
+    # 0x0C0DA18E: movmu.l r10,@-r15; mov.l @(0x0C0DA240),r3; jsr/n @r3; mov.l; mov.b @r6,r0; cmp/eq #1,r0
+    'waveform_tick': _redirect(
+        "waveform: read rekordbox's detailed waveform of the loaded track (shared c350_tick)",
+        [0x4AF0, 0xD32B, 0x434B, 0xD62B, 0x6060, 0x8801], 1,
+        0x0C0D9006, 'c350_tick'),
 }

@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """waveform on the CDJ-350 MAIN 1.14: a scrolling waveform under the title.
 
-* static: the two pool words have one reader each; the meter's word is boot-critical (the display
+* static: the three pool words have one reader each; the meter's word is boot-critical (the display
   pass also runs in service mode) and gated; the redirects apply alone and with info_order, and
   the image passes the validator;
 * the payload on the SH-2A interpreter: the cells decoded back to a 65x7 bitmap for a PCM ring
   with known levels (heights, playhead, buffer edges, ring wrap, zoom), the title from the text
-  slot, the INFO rotary with and without info_order, stock drawing in every other case, and how
+  slot, rekordbox's detailed waveform from an .EXT, the INFO rotary with and without info_order, stock drawing in every other case, and how
   many sectors one display pass measures;
 * live (QEMU + baken stick): the three views on the INFO rotary, read from the panel pages MAIN
   sends, against the kicks of the track; the title stays and no page is ever blank.
@@ -33,9 +33,9 @@ from standins import _stub  # noqa: E402
 
 MAIN = EMU / "extract" / "cdj350" / "main_unpacked.bin"
 BASE = 0x0C000000
-NAMES = ["waveform", "waveform_scroll"]
+NAMES = ["waveform", "waveform_scroll", "waveform_tick"]
 INFO_ORDER = ["info_order_page0", "info_order_page1", "info_order_scroll", "info_order_meta"]
-POOLS = [(0x0C05FCB4, 0x0C0675CC, 0x0C05FC74), (0x0C0C9048, 0x0C0D664A, 0x0C0C8F8A)]
+POOLS = [(0x0C05FCB4, 0x0C0675CC, 0x0C05FC74), (0x0C0C9048, 0x0C0D664A, 0x0C0C8F8A), (0x0C0DA240, 0x0C0D9006, 0x0C0DA190)]
 
 ROW1, ROW2 = 0x0C9B89F4, 0x0C9B8A48
 TEXT1, TEXT2 = 0x0C9B85CE, 0x0C9B85DE
@@ -45,6 +45,7 @@ RING, SECTOR, SLOTS = 0x0C1D7710, 0x930, 2400
 LABELS = 0x0C73F4F0
 READ, WRITE, OLDEST, FRAME, LENGTH = 0x0C7E4D10, 0x0C7E4D12, 0x0C7E4D14, 0x0C7E4D30, 0x0C7E4DBC
 PAGE, SOURCE, STATES = 0x0CD48BE2, 0x0CD48D06, 0x0CD48D11
+TICK_MS = 0x0CD2DCC0
 LOG = 0x0DDFE000
 PLAYHEAD = 22
 
@@ -124,16 +125,24 @@ def _bitmap(m, row):
 
 
 def _heights(m):
-    """Dots per column with the playhead's inversion undone; every column must be filled from the bottom."""
+    """Dots per column, None for the playhead's three: a full-height line between two dark columns.
+    Every other column must be filled from the bottom."""
     out = []
     for col in range(65):
         dots = "".join(line[col] for line in _bitmap(m, ROW2))
-        if col == PLAYHEAD:
-            dots = dots.translate(str.maketrans("#.", ".#"))
+        if abs(col - PLAYHEAD) <= 1:
+            assert dots == ("#" if col == PLAYHEAD else ".") * 7, (col, dots)
+            out.append(None)
+            continue
         n = dots.count("#")
         assert dots == "." * (7 - n) + "#" * n, (col, dots)
         out.append(n)
     return out
+
+
+def _music(cols):
+    """The columns that show music: all but the playhead's three."""
+    return [n for c, n in enumerate(cols) if abs(c - PLAYHEAD) > 1]
 
 
 def _counting_stub(k):
@@ -193,7 +202,7 @@ def _call(p, m, name, *args):
     cpu.r[15] = 0x0DDFFF00
     for i, a in enumerate(args):
         cpu.r[4 + i] = a & 0xFFFFFFFF
-    cpu.run(_sym(p, name), Sh2a.RET, 1000000)
+    cpu.run(_sym(p, name), Sh2a.RET, 2000000)
     m.steps = cpu.steps
     return cpu.r[0]
 
@@ -230,6 +239,8 @@ def test_kicks_show_where_they_are(p, slot0):
     _draw(p, m)
     h = _heights(m)
     for col, dots in enumerate(h):
+        if dots is None:
+            continue
         f = 300 + (col - PLAYHEAD) * 3
         if f >= 390:
             assert dots == 0, col
@@ -249,16 +260,17 @@ def test_an_index_one_past_the_ring_is_slot_0(p, read, write, oldest):
     m.put32(FRAME, 600)
     m.write(READ, struct.pack(">HHH", read, write, oldest))
     _draw(p, m)
-    assert _heights(m)[:PLAYHEAD + 33] == [7] * (PLAYHEAD + 33)
+    assert set(_music(_heights(m)[:PLAYHEAD + 33])) == {7}
 
 
-def test_playhead_is_an_inverted_column(p):
+@pytest.mark.parametrize("amplitude,music", [(LOUD, "#"), (0, ".")], ids=["loud", "silent"])
+def test_playhead_is_a_line_over_the_whole_height(p, amplitude, music):
     m = _mem(p)
-    _fill(m, 0, 600, lambda f: LOUD)
+    _fill(m, 0, 600, lambda f: amplitude)
     _at(m, 300, 0, 600)
     _draw(p, m)
-    for line in _bitmap(m, ROW2):
-        assert line == "#" * PLAYHEAD + "." + "#" * (64 - PLAYHEAD)
+    for line in _bitmap(m, ROW2)[:6]:                     # the bottom row holds the baseline of silence
+        assert line == music * (PLAYHEAD - 1) + ".#." + music * (63 - PLAYHEAD)
 
 
 def test_silence_is_the_baseline_and_nothing_before_the_track(p):
@@ -266,7 +278,7 @@ def test_silence_is_the_baseline_and_nothing_before_the_track(p):
     _fill(m, 0, 600, lambda f: 0)
     _at(m, 30, 0, 600)
     _draw(p, m)
-    assert _heights(m) == [0] * (PLAYHEAD - 10) + [1] * (65 - PLAYHEAD + 10)
+    assert _music(_heights(m)) == [0] * (PLAYHEAD - 10) + [1] * (65 - PLAYHEAD + 10 - 3)
 
 
 def test_shape_moves_one_column_without_changing(p):
@@ -280,7 +292,9 @@ def test_shape_moves_one_column_without_changing(p):
     assert _heights(m) == before                          # still the same column
     _at(m, 303, 0, 900)
     _draw(p, m)
-    assert _heights(m)[:64] == before[1:]
+    after = _heights(m)
+    both = [c for c in range(64) if after[c] is not None and before[c + 1] is not None]
+    assert len(both) == 60 and [after[c] for c in both] == [before[c + 1] for c in both]
 
 
 @pytest.mark.parametrize("view,step", [(1, 3), (2, 6), (3, 12)])
@@ -292,7 +306,7 @@ def test_zoom(p, view, step):
     _at(m, 300, 0, 1200)
     _draw(p, m)
     h = _heights(m)
-    first = next(c for c in range(65) if h[c] > 1)
+    first = next(c for c in range(65) if h[c] and h[c] > 1)
     assert first == PLAYHEAD + edge // step - 300 // step
     assert set(h[first + 1:]) == {7}
 
@@ -305,7 +319,7 @@ def test_only_complete_sectors_of_this_track(p):
         m.put32(LABELS + f * 16 + 8, 2)
     _at(m, 300, 285, 360)
     _draw(p, m)
-    assert _heights(m) == [0] * (PLAYHEAD - 5) + [7] * 15 + [0] * (65 - PLAYHEAD - 10)
+    assert _music(_heights(m)) == [0] * (PLAYHEAD - 5) + [7] * 12 + [0] * (65 - PLAYHEAD - 10)
 
 
 def test_new_audio_in_a_slot_is_measured_again(p):
@@ -315,7 +329,7 @@ def test_new_audio_in_a_slot_is_measured_again(p):
     _draw(p, m)
     _fill(m, 0, 600, lambda f: 0, track=2)                # next track, same frames
     _draw(p, m, 16)
-    assert set(_heights(m)) == {1}
+    assert set(_music(_heights(m))) == {1}
 
 
 @pytest.mark.parametrize("amplitude,first,settled", [(0x1A00, 4, 7), (0x0C00, 3, 5)],
@@ -325,9 +339,9 @@ def test_a_quiet_track_is_raised_within_limits(p, amplitude, first, settled):
     _fill(m, 0, 600, lambda f: amplitude)
     _at(m, 300, 0, 600)
     _draw(p, m, 1)
-    assert max(_heights(m)) == first
+    assert max(_music(_heights(m))) == first
     _draw(p, m)
-    assert set(_heights(m)) == {settled}
+    assert set(_music(_heights(m))) == {settled}
 
 
 def test_work_per_pass_is_bounded(p):
@@ -403,6 +417,199 @@ def test_mod_off_is_stock(p):
     assert m.u32(_sym(p, "waveform_view")) == 0 and m.u32(LOG + 4) == 1
 
 
+# ---- rekordbox's detailed waveform (wave_ext.c) ----
+
+EXT_RECORD, EXT_FILE, EXT_HANDLE, EXT_CALLS = 0x0C9BAEF8, 0x0B000000, 0x0CD00000, 0x0CD02000
+
+
+def _tag(name, head, body):
+    return struct.pack(">4sII", name, 12 + len(head), 12 + len(head) + len(body)) + head + body
+
+
+def _ext_file(entries):
+    """ANLZ0000.EXT as rekordbox lays it out: PMAI, the path, then PWV3 and more tags."""
+    tags = (_tag(b"PPTH", b"\0\0\0\x04", b"\0/\0\0") +
+            _tag(b"PWV3", struct.pack(">III", 1, len(entries), 0x00960000), bytes(entries)) +
+            _tag(b"PCOB", bytes(12), b""))
+    return struct.pack(">4sII", b"PMAI", 28, 28 + len(tags)) + bytes(16) + tags
+
+
+class ExtDeck:
+    """The payload with a stick whose one open file is `data` (None: no such file)."""
+
+    def __init__(self, data, track_len=100000):
+        if not payloadbuild.have_toolchain():
+            pytest.skip("sh-elf toolchain not installed")
+        self.p = payloadbuild.build(["waveform"], "cdj350")
+        self.steps = 0
+        self.mem = m = _mem(self.p)
+        m.add(0x0DF5F000, bytes(0x10000))
+        m.add(EXT_RECORD, bytes(0x35C))
+        m.add(EXT_HANDLE, bytes(0x1400))
+        m.add(0x0C7E4F30, bytes(0x10))
+        m.add(TICK_MS, bytes(4))
+        m.add(EXT_FILE, (data or b"") + bytes(4))
+        m.add(EXT_CALLS, bytes(0x40))
+        self.calls = EXT_CALLS                       # position, opens, closes, path pointer
+        m.write(EXT_RECORD, struct.pack(">I", 3) + bytes(12) + struct.pack(">IHH", 77, 7, 1))
+        m.write(EXT_RECORD + 0x2FC, "C:/PIONEER/USBANLZ/P001/00000001/ANLZ0000.DAT\0".encode("utf-16-be"))
+        m.write(0x0CD48C2A, b"\x01")                  # stick mounted
+        m.write(0x0CD48D0E, b"\x01")                  # USB mode
+        m.write(0x0C7E4D38, struct.pack(">h", 7))
+        for s in range(0, SLOTS):
+            m.put32(LABELS + s * 16 + 8, 7)
+        m.put32(LENGTH, track_len)
+        self.buffered(1000)
+        _stub(m, 0x0C0D9006, (" rts\n nop\n"))
+        _stub(m, 0x0C06BD38, (" mov.l 1f,r0\n rts\n nop\n .align 2\n1: .long 0x%x\n" % EXT_RECORD))
+        _stub(m, 0x0C07F84C, ("""
+            mov.l 1f,r1
+            mov.l r6,@(12,r1)
+            mov.l @(4,r1),r0
+            add #1,r0
+            mov.l r0,@(4,r1)
+            mov.l 2f,r0
+            rts
+            nop
+            .align 2
+        1:  .long 0x%x
+        2:  .long 0x%x
+        """ % (self.calls, EXT_HANDLE if data is not None else 0)))
+        _stub(m, 0x0C07F8F6, (" mov.l 1f,r1\n mov.l r5,@r1\n rts\n mov #0,r0\n .align 2\n1: .long 0x%x\n" % self.calls))
+        _stub(m, 0x0C07F8A6, ("""
+            mov.l 1f,r1
+            mov.l @r1,r0
+            add #1,r0
+            mov.l r0,@r1
+            rts
+            mov #0,r0
+            .align 2
+        1:  .long 0x%x
+        """ % (self.calls + 8)))
+        _stub(m, 0x0C07F9CE, ("""
+            mov.l 1f,r1          ! r4 buffer, r5 size: clipped to the end of the file
+            mov.l @r1,r2
+            mov.l 3f,r3
+            sub r2,r3
+            cmp/gt r3,r5
+            bf 5f
+            mov r3,r5
+        5:  mov r5,r0
+            mov r2,r3
+            add r5,r3
+            mov.l r3,@r1
+            mov.l 2f,r3
+            add r3,r2
+            tst r5,r5
+            bt 6f
+        4:  mov.b @r2+,r3
+            mov.b r3,@r4
+            add #1,r4
+            dt r5
+            bf 4b
+        6:  rts
+            nop
+            .align 2
+        1:  .long 0x%x
+        2:  .long 0x%x
+        3:  .long %d
+        """ % (self.calls, EXT_FILE, len(data or b""))))
+        m.put32(EXT_HANDLE + 0x1244, 1)
+
+    def buffered(self, sectors):
+        self.mem.write(0x0C7E4F36, struct.pack(">H", sectors))
+
+    def tick(self, n=1):
+        for _ in range(n):
+            self.mem.put32(TICK_MS, self.mem.u32(TICK_MS) + 10)
+            _call(self.p, self.mem, "waveform_tick")
+            self.steps = max(self.steps, self.mem.steps)
+
+    def ready(self, track=7):
+        return _call(self.p, self.mem, "waveform_ext_ready", track)
+
+    def draw(self, frame):
+        """Dots of the columns after the playhead's; the first one shows frame + 6."""
+        self.mem.put32(FRAME, frame)
+        _call(self.p, self.mem, "waveform_meter")
+        return _heights(self.mem)[PLAYHEAD + 2:]
+
+    def count(self, name):
+        return self.mem.u32(_sym(self.p, name))
+
+
+def test_ext_waveform_is_read_in_small_steps_and_drawn():
+    """Two entries a frame. The loud body (height 20) leaves room for the peaks (31); the quiet
+    part rekordbox rounds to 0 keeps a dot, digital silence (0xE0) none."""
+    entries = ([20] * 10 + [31] * 2) * 100 + [0x40] * 600 + [0xE0] * 600 + [2] * 60
+    d = ExtDeck(_ext_file(entries))
+    d.buffered(74)
+    d.tick(3)
+    assert d.mem.u32(d.calls + 4) == 0                # not while the audio buffer is short
+    d.buffered(1000)
+    d.tick(1)
+    assert d.mem.u32(d.calls + 4) == 1 and not d.ready()
+    path = d.mem.read(d.mem.u32(d.calls + 12), 90).decode("utf-16-be").split("\0")[0]
+    assert path == "/PIONEER/USBANLZ/P001/00000001/ANLZ0000.EXT"
+    d.tick(4)
+    assert d.ready() == 1 and d.ready(8) == 0
+    assert (d.mem.u32(d.calls + 4), d.mem.u32(d.calls + 8)) == (1, 1)   # opened and closed once
+    body = d.draw(0)
+    assert max(body) == 7 and min(body) == 5, body
+    assert d.draw(660) == [1] * 41                    # quiet, not silent
+    assert d.draw(960) == [0] * 41
+    end = d.draw(1201)
+    assert min(end[:7]) >= 2 and end[8:] == [0] * 33  # nothing past the end
+    assert d.count("waveform_scans") == 0 and d.count("waveform_ext_renders") >= 4
+    d.tick(50)
+    assert d.mem.u32(d.calls + 4) == 1                # not read again
+
+
+def test_ext_waveform_of_a_long_track_shares_bytes():
+    entries = bytes([3] * 100000 + [31] * 2 + [3] * 129998)            # 25.6 minutes: four frames a byte
+    d = ExtDeck(_ext_file(entries), track_len=115000)
+    d.tick(70)
+    assert d.ready()
+    assert d.steps < 1000000                          # the longest pass, fitting the heights: about 5 ms
+    frame = _call(d.p, d.mem, "waveform_ext_frame", 50000)
+    assert frame & 31 == 31 and _call(d.p, d.mem, "waveform_ext_frame", 49990) & 31 == 3
+    assert _call(d.p, d.mem, "waveform_ext_frame", 114999) & 31 == 3
+    assert _call(d.p, d.mem, "waveform_ext_frame", 115000) == 0
+
+
+@pytest.mark.parametrize("data", [None, b"", b"junk" * 40, _ext_file([5] * 9000)[:3000],
+                                  _ext_file([5] * 40).replace(b"PWV3", b"PWV9"),
+                                  struct.pack(">4sII", b"PMAI", 28, 28) + bytes(100)])
+def test_ext_waveform_missing_or_broken_keeps_the_audio(data):
+    d = ExtDeck(data)
+    d.tick(20)
+    assert not d.ready() and d.count("waveform_ext_misses") == 1
+    assert d.mem.u32(d.calls + 4) == 1                # tried once
+    assert d.mem.u32(d.calls + 8) == (data is not None)
+    d.draw(0)
+    assert d.count("waveform_ext_renders") == 0
+
+
+def test_ext_waveform_follows_the_loaded_track_and_the_stick():
+    d = ExtDeck(_ext_file([9] * 6000))
+    d.tick(10)
+    assert d.ready()
+    d.mem.write(STATES + 2, b"\x02")        # another track loads
+    d.tick(1)
+    assert not d.ready()
+    d.mem.write(STATES + 2, b"\x03")
+    d.mem.put32(EXT_RECORD + 0x10, 78)
+    d.tick(3)
+    d.mem.write(0x0CD48C2A, b"\x00")                  # stick pulled while the file is open
+    d.mem.put32(EXT_HANDLE + 0x1244, 0)
+    d.tick(1)
+    assert not d.ready() and d.mem.u32(d.calls + 8) == 1   # a handle usbTask closed is left alone
+    d.mem.write(0x0CD48C2A, b"\x01")
+    d.mem.put32(EXT_HANDLE + 0x1244, 1)
+    d.tick(12)
+    assert d.ready() and d.count("waveform_ext_loads") == 2
+
+
 # ---- live ----
 
 def _panel_rows(deck):
@@ -428,11 +635,14 @@ def test_live_views_on_the_panel(tmp_path):
     flash = tmp_path / "flash.bin"
     subprocess.run([sys.executable, str(ROOT / "mods" / "patch_main.py"), "--flash", "--model", "cdj350",
                     str(tq.FLASH), str(flash), *NAMES], cwd=str(ROOT), check=True)
-    view = payloadbuild.lookup(payloadbuild.build(["waveform"], "cdj350").symbols, "waveform_view")
+    symbols = payloadbuild.build(["waveform"], "cdj350").symbols
+    view, loads, ext_renders = (payloadbuild.lookup(symbols, n) for n in
+                                ("waveform_view", "waveform_ext_loads", "waveform_ext_renders"))
     deck = tq.live_deck(tmp_path, flash, qemu,
                         "9000:usb:1500,13000:rot+2,15000:push:200,17000:push:200,"
                         "20000:rot+1,20500:rot+1,21000:rot+1,27000:rot+1,33000:rot+1")
     try:
+        deck.wait(lambda: deck.w(loads) == 1, 90)             # baken's .EXT, read while the track plays
         for want, spacing in ((1, 35.156 / 3), (2, 35.156 / 6), (3, 35.156 / 12)):
             deck.wait(lambda: deck.w(view) == want, 90)
             time.sleep(1.5)
@@ -443,10 +653,12 @@ def test_live_views_on_the_panel(tmp_path):
                 m = Memory()
                 m.add(ROW2, bytes(wave))
                 h = _heights(m)
+                h = [n or 0 for n in h]
                 assert max(h) >= 3, h
                 peaks = [c for c in range(1, 65) if h[c] > 1 >= h[c - 1]]
                 best = max(best, len(peaks))
                 time.sleep(0.05)
             assert abs(best - 65 / spacing) <= 2, (want, best, h)
+        assert deck.w(ext_renders) > 0
     finally:
         deck.close()
