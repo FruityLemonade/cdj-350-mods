@@ -78,7 +78,7 @@ def test_packer_word_has_one_reader_and_is_gated():
 def test_every_mod_with_messages_redirects_the_packer():
     mods = {src.parents[2].name for src in (ROOT / "mods").glob("*/cdj350/payload/*.c")
             if re.search(r"\bc350_ui_flash\(", src.read_text())}
-    assert mods == {"beat_jump", "loop_resize", "usbb_link"}
+    assert mods == {"beat_jump", "loop_resize", "quant_loops", "usbb_link"}
     patches = _all_patches()
     for mod in mods:
         name = "usbb_tempo_flash" if mod == "usbb_link" else mod + "_flash"

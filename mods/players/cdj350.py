@@ -49,6 +49,4 @@ GATED_BOOT_POOLS = frozenset((
     0x0C0654F4,
     # waveform: the display pass's word for the phase meter (read at 0x0C05FC74)
     0x0C05FCB4,
-    # fast_prefill: the audio task's CALL prefill request (read at 0x0C0E186C)
-    0x0C0E19A4,
 ))
