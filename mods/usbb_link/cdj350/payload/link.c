@@ -36,13 +36,14 @@
 #include "c350_ui.h"
 #include "beat_clock.h"
 #include "tempo_sync.h"
+#include "peer_wave.h"
 
 enum {
     SECTOR = 512, LETTER = 'C', MODE_HOST = 1, MODE_FUNCTION = 2,
     TIMEOUT_MS = 5000, HOLD_MS = 900, RELEASE_MS = 60,
     MAX_DRIVES = 8, NAME_UNITS = 32,
     DRIVE_BYTES = 4 + NAME_UNITS * 2, LIST_BYTES = 4 + MAX_DRIVES * DRIVE_BYTES,
-    COMPUTER_DRIVE = 1, LIVE_LIST = 1, CAN_EJECT = 4,
+    COMPUTER_DRIVE = 1, LIVE_LIST = 1, CAN_EJECT = 4, PEER_WAVEFORM = 8,
     /* Stock USB STOP takes about this long on a USB-A stick. */
     EJECT_HOLD_MS = 1500, EJECT_WAIT_MS = 30000, EJECT_POLL_MS = 100, EJECT_POLLS = 10,
     NOTICE_MS = 3000, SAFE_NOTICE_MS = 10000,
@@ -139,9 +140,9 @@ enum {
     STOCK_CONFIG_LEN = 198, CONFIG_LEN = 198 + 9 + 7 + 7,
     REQ_HELLO = 0x5BC0, REQ_STATE = 0x5DC0, STATE_BYTES = 64, REQ_GET_DESCRIPTOR = 0x0680, REQ_GET_INTERFACE = 0x0A81,
     REQ_SET_INTERFACE = 0x0B01, REQ_CLEAR_EP_FEATURE = 0x0102,
-    REQ_PHASE = 0x5EC0, PHASE_BYTES = 16, TEMPO_BYTES = 20, BEAT_CONTROL_BYTES = 24,
+    REQ_PHASE = 0x5EC0, REQ_WAVE = 0x5FC0, PHASE_BYTES = 16, TEMPO_BYTES = 20, BEAT_CONTROL_BYTES = 24,
     PHASE_CAPABILITY = 1, TEMPO_CAPABILITY = 2, BEAT_CONTROL_CAPABILITY = 4,
-    PERSIST_CAPABILITY = 8,
+    PERSIST_CAPABILITY = 8, WAVE_CAPABILITY = 16,
     HELLO_BYTES = 64, EP0_PACKET = 64,
     VALID = 0x0008, CTSQ_MASK = 7, DVSQ_MASK = 0x70, CONFIGURED = 0x30, VBUS_PRESENT = 0x80,
     BRDY = 0x0100, BEMP = 0x0400, CTRT = 0x0800,
@@ -167,7 +168,7 @@ enum {
 };
 
 enum { REQUEST_MAGIC = 0x25609513, REPLY_MAGIC = 0x67446698, HELLO_MAGIC = 0x55444A4C };
-enum { NBD_READ = 0, NBD_WRITE = 1, GET_DRIVES = 2, EXCHANGE_METADATA = 3, EJECT = 4 };
+enum { NBD_READ = 0, NBD_WRITE = 1, GET_DRIVES = 2, EXCHANGE_METADATA = 3, EJECT = 4, WAVE_UPLOAD = 5 };
 /* An eject request's sector: ask first, while the export is still mounted,
  * then eject. The reply is one word. EJECT_NOW is repeated until it is not
  * EJECT_BUSY. */
@@ -213,6 +214,7 @@ static unsigned enter_held;
 static unsigned held_keys, chord_used;
 static u32 key_seen_ms[3], key_down_ms[3];
 static u32 list_retry;
+static unsigned peer_waveform;               /* the bridge passes waveforms on */
 static volatile unsigned live_list;
 static volatile unsigned reopen_browse;
 static volatile u32 mount_error_until;
@@ -223,6 +225,7 @@ struct drive_row {
 };
 static struct drive_row drive_lists[2][MAX_DRIVES];
 static volatile unsigned drive_bank;
+
 static volatile unsigned can_eject;
 /* The drive USB STOP chose (UI task), until the poll task has ejected it. */
 static volatile unsigned eject_drive;
@@ -325,7 +328,7 @@ static void rx_word(u32 w)
     }
     if (rx_hdr[1]) {
         finish(-1);
-    } else if (req.type != NBD_WRITE) {
+    } else if (req.type != NBD_WRITE && req.type != WAVE_UPLOAD) {
         rx_dst = req.buf;
         rx_left = req.bytes;
     } else {
@@ -537,7 +540,7 @@ static void post(void)
     put32(p + 24, req.bytes);
     rx_words = rx_left = rx_bytes = 0;
     in_src = req.buf;
-    in_left = req.type == NBD_WRITE || req.type == EXCHANGE_METADATA ? req.bytes : 0;
+    in_left = req.type == NBD_WRITE || req.type == EXCHANGE_METADATA || req.type == WAVE_UPLOAD ? req.bytes : 0;
     header_due = 1;
     req.state = POSTED;
     usbb_link_posts++;
@@ -656,7 +659,7 @@ static void serve_hello(u32 session)
     p[5] = IN_EP;
     p[6] = OUT_EP;
     p[7] = PHASE_CAPABILITY | TEMPO_CAPABILITY | BEAT_CONTROL_CAPABILITY |
-           PERSIST_CAPABILITY;
+           PERSIST_CAPABILITY | WAVE_CAPABILITY;
     usbb_link_hellos++;
     if (host_ready && host_session != session) {
         lost_host = 1;
@@ -861,6 +864,16 @@ static int link_setup(int configured)
             DCPCTR = PID_STALL;
         return 1;
     }
+    if (request == REQ_WAVE && link_active()) {
+        INTSTS0 = (u16)~(CTRT | VALID);
+        if (configured && host_ready && length == WAVE_BYTES) {
+            usbb_wave_serve(value << 16 | index, phase_pkt);
+            ep0_in(phase_pkt, WAVE_BYTES);
+        } else {
+            DCPCTR = PID_STALL;
+        }
+        return 1;
+    }
     if (request != REQ_HELLO)
         return 0;
     INTSTS0 = (u16)~(CTRT | VALID);
@@ -1009,6 +1022,16 @@ static int xfer(u32 type, unsigned drive, u32 sector, u8 *buf, u32 bytes)
     return r;
 }
 
+int usbb_link_xfer(u32 type, unsigned drive, u32 sector, u8 *buf, u32 bytes)
+{
+    return xfer(type, drive, sector, buf, bytes);
+}
+
+int usbb_link_leaving(void)
+{
+    return usbb_link_status != MOUNTED || lost_host || want_exit || eject_drive;
+}
+
 /* Dispatcher cmd 7 (0x0C01D10A): the stock media check, over the link. */
 static int media_check(u8 *vol)
 {
@@ -1057,6 +1080,7 @@ int usbb_link_driver(u8 *vol, int cmd, u32 sector, u8 *buf, u32 count)
  * directly since it has no MSC LUN. Keep its drive ID until files are closed. */
 static void release_volume(int mounted)
 {
+    usbb_wave_reset();
     shared_media_reset(0);
     SLOT_STATE[0] = 0;
     if (find_drive(LETTER)) {
@@ -1127,6 +1151,7 @@ static int fetch_drives(void)
             return -1;
     live_list = wire_list[1] & LIVE_LIST;
     can_eject = wire_list[1] & CAN_EJECT;
+    peer_waveform = wire_list[1] & PEER_WAVEFORM;
     return count;
 }
 
@@ -1303,6 +1328,8 @@ void *usbb_link_poll(int idx)
         }
         break;
     }
+    if (peer_waveform && !usbb_link_leaving())
+        usbb_wave_exchange();
     if (usbb_link_status == LIST) {
         if (lost_host) {
             usbb_link_drives = 0;
@@ -1496,6 +1523,7 @@ void usbb_link_tick(void)
             phase_local_track = USBB_LOADED_TRACK;
             phase_local_at = now;
             irq_restore(sr);
+            usbb_wave_tick();
         }
         if ((C350_KEY_K1 & ~C350_KEY_PREV_K1 & C350_K1_BACK) && at_export_root()) {
             C350_KEY_K1 &= ~C350_K1_BACK;

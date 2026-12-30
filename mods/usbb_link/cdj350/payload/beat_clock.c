@@ -51,7 +51,7 @@ static u32 pm_beat_duration(u32 index, u32 count, u32 start)
 /* Playing: the block the feeder reads next (1.9 ms), which play_frame trails
  * by up to about 19 ms. Stopped, or with a pointer outside its sector: the
  * frame, because the pause stutter moves the pointer. */
-static u32 pm_current_ms(void)
+u32 usbb_play_ms(void)
 {
     u8 state = C350_PLAYER_STATE;
 
@@ -77,7 +77,7 @@ static u32 pm_current_ms(void)
 
 static u32 pm_grid_clock(u32 *base_bpm, u32 speed)
 {
-    u32 ms = pm_current_ms();
+    u32 ms = usbb_play_ms();
     u32 window, n, index, start, duration, beat, bpm;
     s32 offset;
 

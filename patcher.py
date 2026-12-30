@@ -81,6 +81,14 @@ FEATURES = (
     },
     {
         "group": "The big upgrades",
+        "name": "Stacked waveforms",
+        "card": "Both decks' waveforms on one display",
+        "mods": ("waveform", "usbb_link"),
+        "what": "With two decks linked, see the other deck's waveform upside down above your own. Beats that match stand above each other.",
+        "emulatorOnly": True,
+    },
+    {
+        "group": "The big upgrades",
         "name": "Beat Jump",
         "card": "Beat Jump, and loops you can halve and double",
         "mods": ("beat_jump",),

@@ -319,6 +319,7 @@ function cheatSheetGroups(option) {
     ["USBdjLink", [
       ["usb + pc", "Show the computer's drives", "Press both again to leave. BACK at the top menu returns to the drives."],
       ["lock + range", "Beat Sync on or off", "Stays on for the next track. Nudge the jog to match only the tempo."],
+      ["knob", "Compare both waveforms", "One turn past the phase meter. The other deck is on top."],
       ["lock + masterTempo", "Make this deck the master", "While it plays. On the master, it passes the role on."],
       ["Hold usbStop 1.5\u00a0s", "Eject a drive", "If the bridge supports it (Linux)."],
     ]],
