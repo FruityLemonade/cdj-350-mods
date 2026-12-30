@@ -45,6 +45,7 @@ REC, CACHE, ARGS = 0x0F100000, 0x0F101000, 0x0F102000
 DB_CACHE, COPY = 0x0CD2E10C, 0x0F210000                  # the menu caches, the player's copy of its list
 RESULTS, ROWS, INDEX, DBROWS, HEAP = 0x0F103000, 0x0F103100, 0x0F103300, 0x0F103400, 0x0F104000
 NEXT_PTR = 0x0F103F00
+IRQ_RESTORE = 0x0C0BAF6C
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
 needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj350/c350_main_unpacked.bin is not present (needs CDJ_EMULATOR)")
@@ -174,6 +175,9 @@ def _mem(p):
     m.add(DB_CACHE & ~0xF, bytes(0x1100))
     m.add(COPY, bytes(0x40))
     m.put32(DB_CACHE + 4180, COPY)
+    _stub(m, 0x0C07D14C, _log(12, 1))                     # key name: not found
+    _stub(m, 0x0C0BAF62, "rts\n mov #0,r0\n")             # interrupts off
+    _stub(m, IRQ_RESTORE, "rts\n nop\n")
     return m
 
 
@@ -388,7 +392,8 @@ def test_sort_change_reorders_the_open_list(p):
     m.put32(0x0C9998F0, 4)
     for _ in range(2):
         _call(p, m, "c350_ui_utility_select", 3, 5)            # back to DEFAULT
-    assert _request(p, m, 1, request=0x1004) == 1 | 6 << 8  # lists cached before never match
+    # lists cached before never match; the high bits only tell track requests apart
+    assert _request(p, m, 1, request=0x1004) & 0xFFFFF == 1 | 6 << 8
 
 
 def test_the_players_copy_after_a_new_order(p):
@@ -446,3 +451,144 @@ def test_sort_change_leaves_replaced_results_alone(p):
     _call(p, m, "browse_unmount_export", 0x55, 3)          # the export closed
     _call(p, m, "c350_ui_utility_select", 3, 5)
     assert _order(m, 4) == [0, 1, 2, 3] and m.u32(_sym(p, "browse_resorted")) == 0
+
+
+# ---- what a title shows in front (browse with info_order) ----
+
+KEY_NAMES = 0x0F105000
+
+
+@pytest.fixture(scope="module")
+def pk():
+    if not payloadbuild.have_toolchain():
+        pytest.skip("sh-elf toolchain not installed")
+    return payloadbuild.build(["browse", "info_order", "track_list"], "cdj350")
+
+
+def _key_mem(pk, names):
+    """_mem with a key table: key ID n is names[n], UTF-16, 16 bytes each."""
+    m = _mem(pk)
+    m.regions = [r for r in m.regions if r[0] != 0x0C07D14C]
+    _stub(m, 0x0C07D14C, """
+        shll2   r4
+        shll2   r4
+        mov.l   1f,r0
+        add     r0,r4
+        mov.l   r4,@r5
+        rts
+        mov     #0,r0
+        .align 2
+1:      .long   %#x
+""" % KEY_NAMES)
+    for i, name in names.items():
+        m.write(KEY_NAMES + 16 * i, name.encode("utf-16-be") + b"\0\0")
+    return m
+
+
+def _title(pk, m, rid, title):
+    _entry(m, rid, title)
+    _call(pk, m, "browse_add_item", 0x77, 0x04, 0x10, CACHE + 0x14)
+    return _utf16(m, _arg(m, 1, 3))
+
+
+def test_key_sort_follows_the_camelot_wheel(pk):
+    # key IDs out of wheel order: 5 = 2A, 9 = 11B, 1 = 10A, 2 = 2B
+    m = _key_mem(pk, {5: "2A", 9: "11B", 1: "10A", 2: "2B"})
+    _call(pk, m, "browse_mount_export", 3)
+    _request(pk, m, 2)
+    _results(m, TRACKS)
+    _hook(pk, m, RESULTS)
+    assert _order(m, 4) == [0, 3, 2, 1]
+
+
+def test_titles_show_what_the_list_is_sorted_by(pk):
+    m = _key_mem(pk, {5: "2A", 9: "11B", 1: "10A", 2: "2B"})
+    _call(pk, m, "browse_mount_export", 3)
+    _call(pk, m, "browse_tick")
+    for sort, want in ((0, "AAA"), (1, "200 AAA"), (2, "2A AAA")):
+        _request(pk, m, sort)
+        _results(m, TRACKS)
+        _hook(pk, m, RESULTS)
+        assert _title(pk, m, 11, "AAA") == want
+        assert _title(pk, m, 77, "Other") == "Other"       # not in the open list
+
+
+@pytest.mark.parametrize("a,b,fit", [
+    ("8A", "8A", 1), ("8A", "8B", 1), ("8A", "7A", 1), ("8A", "9A", 1), ("12B", "1B", 1), ("1A", "12A", 1),
+    ("8A", "9B", 0), ("8A", "10A", 0), ("8A", "2A", 0), ("1A", "11A", 0)])
+def test_keys_that_fit(pk, a, b, fit):
+    rank = [2 * int(k[:-1]) + (k[-1] == "B") for k in (a, b)]
+    m = _mem(pk)
+    assert _call(pk, m, "browse_keys_fit", *rank) == fit
+    assert _call(pk, m, "browse_keys_fit", *reversed(rank)) == fit
+    assert _call(pk, m, "browse_keys_fit", rank[0], 0) == 0
+
+
+def test_the_players_own_list_copy_leaves_the_open_list(p):
+    """Selection byte 2 is 2 or 3 for the copies the player builds: sorted alike, never the open list."""
+    m = _mem(p)
+    _call(p, m, "browse_mount_export", 3)
+    _request(p, m, 1)
+    _results(m, TRACKS)
+    _hook(p, m, RESULTS)
+    opened = m.u32(_sym(p, "browse_resorted"))
+    _request(p, m, 1, selection=0x00020301, request=0x1105)
+    _results(m, [(13, 40000, 1), (12, 12800, 9), (11, 20000, 5)], selection=0x00020301)
+    _hook(p, m, RESULTS)
+    assert _order(m, 3) == [1, 2, 0]
+    _results(m, TRACKS)                                    # the open list's results, as before
+    _call(p, m, "c350_ui_utility_select", 3, 5)            # SORT KEY still finds it
+    assert m.u32(_sym(p, "browse_resorted")) == opened + 1
+
+# ---- match marks ----
+
+PITCH = 0x0CD4853E
+# at 128.00 in 8A: 21 fits in both, 22 only in key, 23 only in BPM, 24 in neither, 25 has no values
+MIXED = [(24, 10000, 3), (22, 10000, 2), (20, 12800, 1), (21, 13500, 2), (23, 12100, 3), (25, 0, 0)]
+WHEEL = {1: "8A", 2: "9A", 3: "2B"}
+
+
+def _loaded(pk, m, rid, bpm, pitch=0):
+    _playing(m, rid)
+    key = next((WHEEL.get(k, "") for i, _, k in MIXED if i == rid), "")
+    meta = _sym(pk, "io_cache")                            # as noted by info_order_track_row
+    m.put32(meta, rid)
+    m.write(meta + 5, key.encode() + b"\0")
+    m.write(0x0CD48534, b"\x02")                           # the browser may be shown
+    m.write(0x0C9B8162, struct.pack(">h", 5))
+    m.put32(REC + 0x18, 1 if bpm else 0)
+    m.put32(REC + 0x1C, bpm)
+    m.write(PITCH, struct.pack(">h", pitch))
+
+
+@pytest.mark.parametrize("bpm,playing,fit", [
+    (12800, 12800, 1), (13568, 12800, 1), (13569, 12800, 0), (12032, 12800, 1), (12031, 12800, 0),
+    (0, 12800, 0), (12800, 0, 0), (99950, 99950, 0)])
+def test_bpms_that_fit(p, bpm, playing, fit):
+    assert _call(p, _mem(p), "browse_bpm_fits", bpm, playing) == fit
+
+
+def test_marks_for_key_bpm_and_both(pk):
+    m = _key_mem(pk, WHEEL)
+    _call(pk, m, "browse_mount_export", 3)
+    _loaded(pk, m, 20, 12800)
+    _request(pk, m, 0)
+    _results(m, MIXED)
+    _hook(pk, m, RESULTS)
+    _call(pk, m, "browse_tick")
+    assert [_title(pk, m, i, "T") for i in (20, 21, 22, 23, 24, 25)] == ["T", "+T", "=T", ":T", "T", "T"]
+    m.write(PITCH, struct.pack(">h", -600))                # the mark follows the tempo slider
+    assert _title(pk, m, 21, "T") == "=T"
+
+
+def test_nothing_of_this_without_the_track_list_mod(p):
+    m = _mem(p)
+    _call(p, m, "browse_mount_export", 3)
+    _call(p, m, "browse_tick")
+    for sort in (0, 1, 2):
+        assert _request(p, m, sort, request=0x1004) & 0x80000000 == 0
+        _results(m, TRACKS)
+        _hook(p, m, RESULTS)
+        _entry(m, 11, "AAA")
+        _call(p, m, "browse_add_item", 0x77, 0x04, 0x10, CACHE + 0x14)
+        assert _arg(m, 1, 3) == CACHE + 0x14                # stock's own title

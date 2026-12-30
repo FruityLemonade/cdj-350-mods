@@ -17,3 +17,5 @@ pick loads from the list in the new order; and a `*` appears the next time the l
 open row. See `docs/cdj350.md`, "Browse".
 
     .venv/bin/python mods/patch_update.py --model cdj350 C350MAIN.UPD out.UPD browse
+
+The Experimental build adds BPM, key and match marks to these lists: [track_list](../track_list/README.md).

@@ -37,6 +37,7 @@ EXPERIMENTAL = (
     "wav_one_pass",
     "loop_load_reset",
     "auto_standby",
+    "track_list",
 )
 
 # What the site shows about each mod, biggest upgrade over stock first, in the
@@ -152,6 +153,15 @@ FEATURES = (
     },
     {
         "group": "Better every day",
+        "name": "BPM, key and match marks in lists",
+        "card": "BPM, key and match marks in track lists",
+        "mods": ("track_list",),
+        "what": "Shows the BPM or key a list is sorted by, and marks tracks that match the loaded one in key (=), BPM (:) or both (+). Played tracks get a star.",
+        "note": "Works on tracks analysed in rekordbox",
+        "emulatorOnly": True,
+    },
+    {
+        "group": "Better every day",
         "name": "BPM up to 999",
         "card": "Exact BPM and key under the title, BPM up to 999",
         "mods": ("bpm999",),
@@ -189,16 +199,16 @@ FEATURES = (
 BUILDS = {
     "standard": {
         "title": "Standard build",
-        "version": "1.26",
-        "versionLine": "Ver 1.26",
+        "version": "1.28",
+        "versionLine": "Ver 1.28",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-350.",
         "mods": PROVEN,
     },
     "experimental": {
         "title": "Experimental build",
-        "version": "1.27",
-        "versionLine": "V1.27 (1.14)",
+        "version": "1.30",
+        "versionLine": "V1.30 (1.14)",
         "badge": "Emulator tested only",
         "description": (
             "For trying what's next. Everything in the Standard build plus newer mods "
