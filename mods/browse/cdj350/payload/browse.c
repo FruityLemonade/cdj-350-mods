@@ -13,7 +13,7 @@
  */
 #include "c350_ui.h"
 
-#define PLAYED_MS       20001u
+#define PLAYED_MS       20000u      /* counted in steps of PLAYED_STEP */
 #define HISTORY_SIZE    1024u
 #define TITLE_WORDS     128
 #define DB_ID_COL       0u
@@ -69,7 +69,6 @@ static volatile struct played_track played[HISTORY_SIZE];
 static volatile u32 mount_generation;
 static volatile u8 export_mounted;
 static volatile u32 history_generation;
-static u32 previous_id;
 
 volatile u32 browse_marked;             /* evidence: titles prefixed */
 volatile u32 browse_sorted;             /* evidence: sorted USB track lists */
@@ -123,9 +122,13 @@ static u32 loaded_id(void)
 }
 
 /* Pool 0x0C0AE44C (read at 0x0C0AE422 in the 1 ms tick): keys_tick_1ms,
- * then one millisecond for the loaded track while it plays or loops. */
+ * then the time of the loaded track while it plays or loops. Every 8th tick
+ * counts 8 ms: looking the track up is slow, and this is an interrupt. */
+#define PLAYED_STEP     8u
+
 void browse_tick(void)
 {
+    static u8 ticks;
     volatile struct played_track *slot;
     u32 generation = mount_generation;
     u32 state, id, i;
@@ -136,27 +139,23 @@ void browse_tick(void)
             played[i].id = 0;
             played[i].elapsed = 0;
         }
-        previous_id = 0;
         history_generation = generation;
     }
-    if (!browse_on || !export_mounted || C350_SOURCE_INDEX != 2 || C350_IS_USB_MODE != 1) {
-        previous_id = 0;
+    if (++ticks % PLAYED_STEP)
         return;
-    }
+    if (!browse_on || !export_mounted || C350_SOURCE_INDEX != 2 || C350_IS_USB_MODE != 1)
+        return;
     state = C350_PLAYER_STATE;
-    if (state != C350_STATE_PLAYING && state != C350_STATE_LOOPING) {
-        previous_id = 0;
+    if (state != C350_STATE_PLAYING && state != C350_STATE_LOOPING)
         return;
-    }
     id = loaded_id();
-    if (id && id == previous_id) {
+    if (id) {
         slot = history_slot(id);
         if (slot && slot->elapsed < PLAYED_MS) {
             slot->id = id;
-            slot->elapsed++;
+            slot->elapsed += PLAYED_STEP;
         }
     }
-    previous_id = id;
 }
 
 int browse_played(u32 id)
