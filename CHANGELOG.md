@@ -4,6 +4,19 @@ Each release publishes two CDJ-350 firmware builds from the browser patcher:
 - **Standard** — mods tested on a real CDJ-350 (for playing out).
 - **Experimental** — everything in Standard plus newer ports that have only been tested in the emulator (or, where noted, fixed on a real CDJ-850).
 
+## Standard 1.24 / Experimental 1.25
+
+Nothing new here has run on a real CDJ-350 yet, only in the emulator.
+
+### Experimental 1.25
+- **Waveform (`waveform`)**: tracks analysed in rekordbox are drawn from its detailed waveform, so the peaks stand out and quiet parts don't look like silence. Other tracks are drawn from the buffered audio as before. The playhead is now one line over the whole height.
+- **88.2 and 96 kHz FLAC (`flac` + `hires`)**, and read-ahead for WAV and AIFF at these rates.
+- **USB link (`usbb_link`)**: it couldn't connect in earlier builds. The drive list, mounting and leaving the link are rewritten after the CDJ-850's. It also needs a USBdjLink version that knows the CDJ-350.
+- **Tempo and Beat Sync over USBdjLink (`usbb_link`)**: `BPM LOCK` is the sync button, `BPM LOCK` + `MASTER TEMPO` claims the master role, Play starts on the beat, and the phase meter shows both decks' beats. All of this is only active on the USB link. From a stick, `BPM LOCK` works as before.
+
+### Standard 1.24 & Experimental 1.25
+- **Sort (`browse`)**: changing `SORT` did nothing in a track list you had left and opened again. It now re-sorts that list too.
+
 ## Standard 1.22 / Experimental 1.23 — 2026-12-30
 
 ### Repository & build

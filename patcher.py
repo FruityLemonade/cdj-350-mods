@@ -56,15 +56,15 @@ FEATURES = (
         "group": "The big upgrades",
         "name": "FLAC playback",
         "mods": ("flac",),
-        "what": "Plays stereo FLAC, 16 or 24 bit, at 44.1 or 48 kHz.",
+        "what": "Plays stereo FLAC, 16 or 24 bit, at 44.1 or 48 kHz. The Experimental build adds 88.2 and 96 kHz.",
         "use": "Load it like any other track.",
     },
     {
         "group": "The big upgrades",
         "name": "Scrolling waveform",
         "mods": ("waveform",),
-        "what": "Shows a scrolling dot-bar waveform under the track title with three zoom levels.",
-        "use": "Turn the rotary selector past the phase meter to zoom between close, mid and medium views.",
+        "what": "Scrolls under the track title, with three zoom levels. Tracks analysed in rekordbox show its detailed waveform.",
+        "use": "Turn the rotary selector past the phase meter, then turn on to zoom.",
         "emulatorOnly": True,
     },
     {
@@ -73,6 +73,14 @@ FEATURES = (
         "mods": ("usbb_link",),
         "what": "Plays your computer's rekordbox library over one USB cable.",
         "use": "Run the free USBdjLink app on the computer, then press USB and PC together.",
+        "emulatorOnly": True,
+    },
+    {
+        "group": "The big upgrades",
+        "name": "Sync two decks",
+        "mods": ("usbb_link",),
+        "what": "Matches tempo and beats with another deck on USBdjLink, and shows both decks' beats on the display.",
+        "use": "Press BPM LOCK. With MASTER TEMPO held too, the deck becomes the sync master. From a stick, BPM LOCK works as always.",
         "emulatorOnly": True,
     },
     {
@@ -109,9 +117,9 @@ FEATURES = (
     },
     {
         "group": "Better every day",
-        "name": "96 and 88.2 kHz WAV/AIFF",
+        "name": "96 and 88.2 kHz files",
         "mods": ("hires",),
-        "what": "Plays high sample rate files that stock refuses to load.",
+        "what": "Plays WAV, AIFF and FLAC files that stock refuses to load.",
         "use": "Load it like any other track.",
         "emulatorOnly": True,
     },
@@ -171,20 +179,20 @@ FEATURES = (
 BUILDS = {
     "standard": {
         "title": "Standard build",
-        "version": "1.22",
-        "versionLine": "Ver 1.22",
+        "version": "1.24",
+        "versionLine": "Ver 1.24",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-350.",
         "mods": PROVEN,
     },
     "experimental": {
         "title": "Experimental build",
-        "version": "1.23",
-        "versionLine": "V1.23 (1.14)",
+        "version": "1.25",
+        "versionLine": "V1.25 (1.14)",
         "badge": "Emulator tested only",
         "description": (
             "For trying what's next. Everything in the Standard build plus newer mods that haven't run "
-            "on a real CDJ-350 yet, including the scrolling waveform and exFAT with the freeze fix."
+            "on a real CDJ-350 yet, including the scrolling waveform, sync over USBdjLink and 96 kHz files."
         ),
         "mods": PROVEN + EXPERIMENTAL,
     },
