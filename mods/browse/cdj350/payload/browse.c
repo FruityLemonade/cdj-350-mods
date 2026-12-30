@@ -6,6 +6,9 @@
  *
  * The rekordbox DB client is the same library as the CDJ-850's, so the
  * played table and the sort hooks follow mods/browse/cdj850/payload/browse.c.
+ * With track_list a track title shows what the list is sorted by ("128 Title", "8A Title"),
+ * after a '=' when its key fits the loaded track's, a ':' when its BPM is
+ * near the playing one, or a '+' when both do.
  * What differs on the CDJ-350: the played time counts in the 1 ms key tick
  * (no display-pass hook), the sort order is a UTILITY item (SORT DEFAULT /
  * BPM / KEY, saved; the CDJ-350's MENU key is DISPLAY), and the sort hooks
@@ -27,6 +30,7 @@
 #define PLAYER_LIST(sel) (((sel) >> 16 & 0xFFu) == 3u || ((sel) >> 16 & 0xFFu) == 4u)
 #define CACHE_TITLE_OFF 0x14u                   /* UTF-16 title after a cache entry's track id */
 #define DB_REQUEST_SPARE_ARG 7u                 /* menu cache key word, zero in USB browse requests */
+#define PLAYED_STAR     0x0526u                 /* the display's filled star (0x84) as a title has it */
 #define DB_ITEM_TRACK   0x04u
 
 /* finish_results' results object and its 0x14-byte rows (as the CDJ-850's) */
@@ -65,6 +69,19 @@
 
 volatile u32 browse_on = 1;
 
+/* track_list.c: 1 when that mod is in the build. Without it the titles only
+ * get the '*' and KEY sorts by key ID. */
+int track_list_on(void) __attribute__((weak, noinline));
+int track_list_on(void) { return 0; }
+
+/* info_order.c; without that mod no key shows and KEY sorts by key ID. */
+const u8 *info_order_track_key(u32 id) __attribute__((weak, noinline));
+const u8 *info_order_track_key(u32 id) { (void)id; return 0; }
+void info_order_key_ascii(const volatile u16 *t, u8 *out) __attribute__((weak, noinline));
+void info_order_key_ascii(const volatile u16 *t, u8 *out) { (void)t; out[0] = 0; }
+int info_order_camelot(const u8 *t, int *minor) __attribute__((weak, noinline));
+int info_order_camelot(const u8 *t, int *minor) { (void)t; (void)minor; return 0; }
+
 struct played_track {
     u32 id;
     u32 elapsed;
@@ -80,7 +97,10 @@ static volatile u32 history_generation;
 volatile u32 browse_marked;             /* evidence: titles prefixed */
 volatile u32 browse_sorted;             /* evidence: sorted USB track lists */
 volatile u32 browse_resorted;           /* evidence: open lists reordered by a SORT change */
+volatile u32 browse_labelled;           /* evidence: titles with a BPM, key or match mark */
 static u32 open_results;                /* the open track list (track list sort, below) */
+static u32 open_request;                /* its request; 0: none */
+static u32 open_args[6];                /* ... and argument words 1..6 */
 
 /* Pool 0x0C053D94 (read at 0x0C053CAC): the successful export.pdb open
  * loads the sort menu; a new USB export clears the played table. */
@@ -99,6 +119,7 @@ int browse_unmount_export(u32 db, u32 drive)
     if (drive == DB_USB_DRIVE) {
         export_mounted = 0;
         open_results = 0;
+        open_request = 0;
     }
     return STOCK_UNMOUNT(db, drive);
 }
@@ -174,13 +195,15 @@ int browse_played(u32 id)
 
 /* Pool 0x0C02CE98 (read at 0x0C02CDF2): the browse reply adds its header
  * and each item through this routine (r5 item type, r7 the UTF-16 title in
- * the 0x114-byte cache entry). A played track's title gets a '*'. */
+ * the 0x114-byte cache entry). A played track's title gets a mark. */
+static int title_label(u16 *out, int n, u32 id);
+
 int browse_add_item(u32 reply, u32 type, u32 attr, u32 title)
 {
     static u16 marked_title[TITLE_WORDS];
     const volatile u16 *t = (const volatile u16 *)title;
     u32 id;
-    int n;
+    int n, i;
 
     type &= 0xFFu;
     if (!browse_on || !export_mounted || history_generation != mount_generation ||
@@ -188,15 +211,21 @@ int browse_add_item(u32 reply, u32 type, u32 attr, u32 title)
         !title || (title & 1))
         return STOCK_ADD_ITEM(reply, type, attr, title);
     id = C350_U32(title - CACHE_TITLE_OFF);
-    if (!id || id == 0xFFFFFFFFu || !t[0] || !browse_played(id))
+    if (!id || id == 0xFFFFFFFFu || !t[0])
         return STOCK_ADD_ITEM(reply, type, attr, title);
-    marked_title[0] = '*';
-    for (n = 1; n < TITLE_WORDS - 1 && t[n - 1]; n++)
-        marked_title[n] = t[n - 1];
+    n = 0;
+    if (browse_played(id)) {
+        marked_title[n++] = track_list_on() ? PLAYED_STAR : '*';
+        browse_marked++;
+    }
+    n = title_label(marked_title, n, id);
+    if (n == 0)
+        return STOCK_ADD_ITEM(reply, type, attr, title);
+    for (i = 0; n < TITLE_WORDS - 1 && t[i]; i++)
+        marked_title[n++] = t[i];
     if (marked_title[n - 1] >= 0xD800 && marked_title[n - 1] <= 0xDBFF)
         n--;
     marked_title[n] = 0;
-    browse_marked++;
     return STOCK_ADD_ITEM(reply, type, attr, (u32)marked_title);
 }
 
@@ -204,14 +233,21 @@ int browse_add_item(u32 reply, u32 type, u32 attr, u32 title)
 
 enum sort_mode { SORT_DEFAULT, SORT_BPM, SORT_KEY };
 
+/* A BPM this close to the playing one fits: the reach of a +-6 % fader. */
+#define FIT_BPM_PERCENT 6u
+
 static u8 request_sort;     /* database task: the order of the request being served */
 static volatile u32 sort_generation;    /* +1 per SORT change: older cached lists never match */
+
+struct id_row {
+    u32 id;
+    u32 row;
+};
 
 /* The open track list: the results finish_results last built for a USB
  * track list, with its stock index (the list's own order) and each row's
  * BPM and key, so a SORT change can reorder it in place without the
  * database. Buffers from edbmalloc, in the database task. */
-static u32 open_results;
 static u32 open_rows;
 static u32 open_index;
 static u32 open_count;
@@ -219,6 +255,7 @@ static u16 *open_stock;
 static u32 *open_bpm;       /* by row number */
 static u32 *open_key;
 static void *open_work;     /* count struct id_row for order_index */
+static struct id_row *open_ids;     /* by content ID, for the titles */
 
 static u32 selected_sort(void)
 {
@@ -304,23 +341,61 @@ int browse_known_tracks(const void *known, const void *list, u32 size)
  * request, so it carries the order: a list cached in one order is never
  * reused in another, and with the SORT generation above it no list cached
  * before a SORT change is reused after it. Playlists (0x1105) skip the cache
- * and are rebuilt. */
+ * and are rebuilt.
+ *
+ * A track list from the cache would not pass finish_results, so the open list
+ * below would still be the one before it. A request known to give track lists
+ * therefore gets a word 7 of its own unless it asks for the open list again. */
+#define TRACK_REQUESTS  16u
+static u16 track_requests[TRACK_REQUESTS];
+static u32 track_request_next;
+static u32 track_nonce;
+static u32 request_now;
+static u32 request_args[6];
+
+static int gives_tracks(u32 request)
+{
+    u32 i;
+
+    for (i = 0; i < TRACK_REQUESTS; i++)
+        if (track_requests[i] == request)
+            return 1;
+    return 0;
+}
+
+static int is_open_request(void)
+{
+    u32 i;
+
+    if (!open_results || open_request != request_now)
+        return 0;
+    for (i = 0; i < 6; i++)
+        if (open_args[i] != request_args[i])
+            return 0;
+    return 1;
+}
+
 int browse_track_cache(u32 cache, u32 selection, u32 request, volatile u32 *arguments)
 {
     request_sort = SORT_DEFAULT;
     if (usb_request(selection)) {
+        u32 i;
+
         request_sort = (u8)selected_sort();
-        arguments[DB_REQUEST_SPARE_ARG] = request_sort | sort_generation << 8;
+        request_now = IN_BROWSER(selection) ? request & 0xFFFFu : 0;
+        for (i = 0; i < 6; i++)
+            request_args[i] = arguments[i + 1];
+        arguments[DB_REQUEST_SPARE_ARG] = request_sort | (sort_generation & 0xFFFu) << 8;
+        if (track_list_on() && request_now && gives_tracks(request_now)) {
+            if (!is_open_request())
+                track_nonce = (track_nonce + 1u) & 0x7FFu;
+            arguments[DB_REQUEST_SPARE_ARG] |= 0x80000000u | track_nonce << 20;
+        }
         if (PLAYER_LIST(selection))
             renew_copy(cache, selection, request, arguments);
     }
     return STOCK_MENU_CACHE(cache, selection, request, arguments);
 }
-
-struct id_row {
-    u32 id;
-    u32 row;
-};
 
 static void sort_id_rows(struct id_row *v, u32 n)
 {
@@ -434,7 +509,9 @@ static int track_list(u32 results)
 
 static void forget_open(void)
 {
-    open_results = 0;
+    open_results = 0;           /* first: title_label reads the arrays while it is set */
+    open_request = 0;
+    STOCK_FREE(open_ids);
     STOCK_FREE(open_stock);
     STOCK_FREE(open_bpm);
     STOCK_FREE(open_key);
@@ -442,6 +519,53 @@ static void forget_open(void)
     open_stock = 0;
     open_bpm = open_key = 0;
     open_work = 0;
+    open_ids = 0;
+}
+
+/* Camelot order: 2 * number, + 1 for major ("8A" 16, "8B" 17). */
+#define KEY_RANK_MAX    25u
+
+static u32 key_rank(const u8 *text)
+{
+    int minor = 0, n = info_order_camelot(text, &minor);
+
+    return n ? (u32)n * 2u + (minor ? 0u : 1u) : 0u;
+}
+
+/* Key IDs to Camelot ranks, so KEY sorts around the wheel. A key that is no
+ * Camelot key comes after those, by its ID; a track without one last. */
+static void rank_keys(u32 *key, u32 count)
+{
+    static struct { u32 id, rank; } seen[32];
+    u32 used = 0, i, k;
+
+    if (!track_list_on())
+        return;
+
+    for (i = 0; i < count; i++) {
+        u32 id = key[i], rank = 0, text = 0;
+        u8 name[8];
+
+        if (id == 0 || id == 0xFFFFFFFFu) {
+            key[i] = 0xFFFFFFFFu;
+            continue;
+        }
+        for (k = 0; k < used && seen[k].id != id; k++)
+            ;
+        if (k < used) {
+            rank = seen[k].rank;
+        } else {
+            if (c350_db_key_name(id, &text) == 0 && text) {
+                info_order_key_ascii((const volatile u16 *)text, name);
+                rank = key_rank(name);
+            }
+            if (used < 32u) {
+                seen[used].id = id;
+                seen[used++].rank = rank;
+            }
+        }
+        key[i] = rank ? rank : (id & 0x7FFFFFFFu) + KEY_RANK_MAX + 1u;
+    }
 }
 
 /* Keep the new list: its stock index and each row's BPM and key. */
@@ -453,12 +577,17 @@ static int remember_open(u32 results)
     struct id_row *ids;
     u32 i;
 
+    if (request_now && !gives_tracks(request_now)) {
+        track_requests[track_request_next] = (u16)request_now;
+        track_request_next = (track_request_next + 1u) % TRACK_REQUESTS;
+    }
     forget_open();
     open_stock = STOCK_MALLOC(count * sizeof *open_stock);
     open_bpm = STOCK_MALLOC(count * sizeof *open_bpm);
     open_key = STOCK_MALLOC(count * sizeof *open_key);
-    open_work = ids = STOCK_MALLOC(count * sizeof *ids);
-    if (!open_stock || !open_bpm || !open_key || !ids) {
+    open_work = STOCK_MALLOC(count * sizeof *ids);
+    open_ids = ids = STOCK_MALLOC(count * sizeof *ids);
+    if (!open_stock || !open_bpm || !open_key || !open_work || !ids) {
         forget_open();
         return 0;
     }
@@ -472,6 +601,10 @@ static int remember_open(u32 results)
         forget_open();
         return 0;
     }
+    rank_keys(open_key, count);
+    for (i = 0; i < 6; i++)
+        open_args[i] = request_args[i];
+    open_request = request_now;
     open_rows = rows;
     open_index = (u32)index;
     open_count = count;
@@ -503,6 +636,7 @@ static void sort_other(u32 results)
         }
         sort_id_rows(ids, count);
         if (content_values(RESULTS_SELECTION(results), ids, count, bpm, key)) {
+            rank_keys(key, count);
             order_index(index, count, request_sort == SORT_BPM ? bpm : key, ids);
             browse_sorted++;
         }
@@ -575,6 +709,115 @@ static void resort_open(u32 order)
      * Busy, the next request it sends reads the reordered results anyway. */
     if (BROWSE_UI_STATE == 4)
         STOCK_BROWSE_REDRAW();
+}
+
+/* ---- what a title shows in front ---- */
+
+/* The BPM x100 and key rank of a track of the open list. The browser's task
+ * asks while the database task may replace the list, so interrupts are off
+ * for the few steps of the search. */
+static int open_values(u32 id, u32 *bpm, u32 *key)
+{
+    u32 sr = c350_irq_save();
+    const struct id_row *hit = open_results ? find_id(open_ids, open_count, id) : 0;
+
+    if (hit) {
+        *bpm = open_bpm[hit->row];
+        *key = open_key[hit->row];
+    }
+    c350_irq_restore(sr);
+    return hit != 0;
+}
+
+/* The loaded track's key rank, 0 if unknown. */
+static u32 loaded_key(u32 id)
+{
+    static u32 known_id, known_rank;
+    const u8 *text;
+
+    if (!id)
+        return 0;
+    text = info_order_track_key(id);
+    if (text) {
+        known_id = id;
+        known_rank = key_rank(text);
+    }
+    return known_id == id ? known_rank : 0;
+}
+
+/* Keys that mix: the same, one step around the wheel, or the same number's
+ * other letter. */
+int browse_keys_fit(u32 a, u32 b)
+{
+    u32 d;
+
+    if (a < 2u || b < 2u || a > KEY_RANK_MAX || b > KEY_RANK_MAX)
+        return 0;
+    if (a / 2u == b / 2u)
+        return 1;
+    d = (a / 2u + 12u - b / 2u) % 12u;
+    return (a & 1u) == (b & 1u) && (d == 1u || d == 11u);
+}
+
+/* A track's BPM x100 is within FIT_BPM_PERCENT of the playing one. */
+int browse_bpm_fits(u32 bpm, u32 playing)
+{
+    u32 d = bpm > playing ? bpm - playing : playing - bpm;
+
+    if (!bpm || !playing || bpm >= 99950u || playing >= 99950u)
+        return 0;
+    return d * 100u <= playing * FIT_BPM_PERCENT;
+}
+
+/* The BPM x100 the loaded track plays at, 0 if unknown. */
+static u32 playing_bpm(void)
+{
+    int track = VIEW_SHOWN == 1 ? VIEW_TRACK_A : VIEW_TRACK_B;
+    s32 pitch = C350_PITCH;
+    u32 rec, bpm;
+
+    if (track == 0 || track == -1)
+        return 0;
+    rec = c350_record_of_track(track);
+    bpm = rec && C350_REC_BPM_OK(rec) ? C350_REC_BPM100(rec) : 0;
+    if (!bpm || bpm >= 99950u || pitch <= -10000 || pitch > 10000)
+        return 0;
+    return (bpm * (u32)(10000 + pitch) + 5000u) / 10000u;
+}
+
+static int put_number(u16 *out, int n, u32 v)
+{
+    if (v >= 100u)
+        out[n++] = (u16)('0' + v / 100u % 10u);
+    if (v >= 10u)
+        out[n++] = (u16)('0' + v / 10u % 10u);
+    out[n++] = (u16)('0' + v % 10u);
+    return n;
+}
+
+static int title_label(u16 *out, int n, u32 id)
+{
+    u32 bpm = 0, key = 0, sort = selected_sort(), loaded = loaded_id();
+    int from = n, fits;
+
+    if (!track_list_on() || !open_values(id, &bpm, &key))
+        return n;
+    if (id != loaded) {
+        fits = browse_keys_fit(key, loaded_key(loaded)) | browse_bpm_fits(bpm, playing_bpm()) << 1;
+        if (fits)
+            out[n++] = (u16)" =:+"[fits];
+    }
+    if (sort == SORT_BPM && bpm && bpm < 99950u) {
+        n = put_number(out, n, (bpm + 50u) / 100u);
+        out[n++] = ' ';
+    } else if (sort == SORT_KEY && key >= 2u && key <= KEY_RANK_MAX) {
+        n = put_number(out, n, key / 2u);
+        out[n++] = key & 1u ? 'B' : 'A';
+        out[n++] = ' ';
+    }
+    if (n != from)
+        browse_labelled++;
+    return n;
 }
 
 /* UTILITY: SORT DEFAULT / BPM / KEY (c350_ui.c owns the list). */
