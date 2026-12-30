@@ -10,7 +10,6 @@
 #include "c350.h"
 #include "c350_ui.h"
 
-#define BJ_BLK(ms)          (((ms) * 21u + 20u) / 40u)
 #define BJ_BPM_CLAMP_STOCK  1800u
 #define BJ_BPM_CLAMP_BPM999 9990u
 #define BJ_WRITE_MARGIN     8u
@@ -148,10 +147,16 @@ static int bj_beat_at(u32 ms, u32 n)
     return (int)lo;
 }
 
-static u32 bj_target(u32 pos, int beats, u32 *target)
+/* What the last jump was rounded by: the exact place less the block, in 1/40
+ * blocks. Added to the next jump, so that jumps in a row stay on the beat. */
+static s32 bj_left;
+
+/* The block `beats` beats from block pos. left: see bj_left. In 1/40 blocks a
+ * millisecond is 21 and a beat 126000000 / BPMx100. */
+static u32 bj_target(u32 pos, int beats, u32 *target, s32 *left)
 {
-    u32 n = bj_window_n(), ms = (pos * 40u + 10u) / 21u, t0, t1, f, tj, dj;
-    int i, j;
+    u32 n = bj_window_n(), here = pos * 40u + (u32)*left, ms = (here + 10u) / 21u, t0, t1, f, tj, dj, want, bpm, exact, d;
+    int i, j, k;
 
     if (n < 2u)
         return BJ_WHY_GRID;
@@ -162,13 +167,34 @@ static u32 bj_target(u32 pos, int beats, u32 *target)
     t1 = C350_GRID_TIME_MS(i + 1);
     if (t1 <= t0)
         return BJ_WHY_GRID;
-    f = (((ms - t0) << 16) + ((t1 - t0) >> 1)) / (t1 - t0);
+    d = (t1 - t0) * 21u;
+    f = here > t0 * 21u ? here - t0 * 21u : 0u;
+    if (f > d)
+        f = d;
+    if (d > 65535u)                  /* below 20 BPM: no grid that a jump can use */
+        return BJ_WHY_GRID;
+    f = ((f << 16) - f) / d;         /* below 65536 */
     j = i + beats;
     if (j < 0 || (u32)j + 1u >= n)
         return BJ_WHY_RANGE;
     tj = C350_GRID_TIME_MS(j);
     dj = C350_GRID_TIME_MS(j + 1) - tj;
-    *target = BJ_BLK(tj + ((f * dj + 0x8000u) >> 16));
+    if (dj * 21u > 65535u)
+        return BJ_WHY_GRID;
+    want = tj * 21u + ((f * (dj * 21u) + 0x8000u) >> 16);
+    /* The grid's times are whole milliseconds. At one tempo the beats are exact. */
+    bpm = C350_GRID_BPM100(i);
+    for (k = i < j ? i : j; k <= (i < j ? j : i) && C350_GRID_BPM100(k) == bpm; k++)
+        ;
+    if (bpm != 0 && k > i && k > j) {
+        exact = ((u32)(beats < 0 ? -beats : beats) * 126000000u + bpm / 2u) / bpm;
+        exact = beats < 0 ? here - exact : here + exact;
+        d = exact > want ? exact - want : want - exact;
+        if (d <= 42u)                /* within 2 ms: the same place */
+            want = exact;
+    }
+    *target = (want + 20u) / 40u;
+    *left = (s32)(want - *target * 40u);
     return 0;
 }
 
@@ -182,12 +208,24 @@ static void bj_write_rec(u32 rec, u32 frame, u16 track, const u16 *msf, u16 sect
     C350_U16(rec + 16) = sector;
 }
 
+/* quant_loops.c */
+int quant_loops_loop_at(u32 in, u32 out, int beats, u32 *new_in, u32 *new_out) __attribute__((weak, noinline));
+int quant_loops_loop_at(u32 in, u32 out, int beats, u32 *new_in, u32 *new_out)
+{
+    (void)in; (void)out; (void)beats; (void)new_in; (void)new_out;
+    return 0;
+}
+void quant_loops_shift(int by) __attribute__((weak, noinline));
+void quant_loops_shift(int by) { (void)by; }
+
 static void bj_loop_move(int dir, u32 n, u32 k)
 {
     u32 in = C350_LOOP_IN_FRAME;
     u32 out = C350_LOOP_OUT_REQUEST > in ? C350_LOOP_OUT_REQUEST : C350_LOOP_OUT_RECORD;
-    u32 t, why, pos, sr, in_s, out_s, in1_s, out1_s, cur;
-    s32 d, in1;
+    u32 t, why, pos, sr, in_s, out_s, in1_s, out1_s, cur, to;
+    s32 none = 0, left = bj_left;
+    s32 d, d_out, in1;
+    u32 in_at, out_at;
     int beats = dir > 0 ? (int)n : -(int)n;
     u16 tin, tout, msf_in[3], msf_out[3];
 
@@ -195,49 +233,59 @@ static void bj_loop_move(int dir, u32 n, u32 k)
         bj_refuse(BJ_WHY_LOOP);
         return;
     }
-    why = bj_target(in * C350_BLOCKS_PER_FRAME, beats, &t);
+    why = bj_target(in * C350_BLOCKS_PER_FRAME, beats, &t, &none);
     if (why) {
         bj_refuse(why);
         return;
     }
     in1 = (s32)((t + C350_BLOCKS_PER_FRAME / 2u) / C350_BLOCKS_PER_FRAME);
-    d = in1 - (s32)in;
-    if (in1 <= 0 || d == 0 || out + (u32)d >= C350_TRACK_LENGTH) {
+    d = d_out = in1 - (s32)in;
+    if (quant_loops_loop_at(in, out, beats, &in_at, &out_at)) {
+        in1 = (s32)in_at;
+        d = in1 - (s32)in;
+        d_out = (s32)out_at - (s32)out;
+    }
+    if (in1 <= 0 || d == 0 || out + (u32)d_out >= C350_TRACK_LENGTH) {
         bj_refuse(BJ_WHY_RANGE);
         return;
     }
     c350_frame_msf((u32)in1, &tin, msf_in, 0);
-    c350_frame_msf(out + (u32)d, &tout, msf_out, 0);
+    c350_frame_msf(out + (u32)d_out, &tout, msf_out, 0);
 
     sr = c350_irq_save();
     in_s = C350_LOOP_IN_SECTOR;
     out_s = C350_LOOP_OUT_SECTOR_A;
     in1_s = (u32)c350_ring_add((int)in_s, (int)d);
-    out1_s = (u32)c350_ring_add((int)out_s, (int)d);
+    out1_s = (u32)c350_ring_add((int)out_s, (int)d_out);
     pos = c350_read_pos();
     cur = C350_RING_READ_INDEX;
     if (c350_ring_sector_to_frame((int)in1_s) != (u32)in1 ||
-        c350_ring_sector_to_frame((int)out1_s) != out + (u32)d ||
+        c350_ring_sector_to_frame((int)out1_s) != out + (u32)d_out ||
         c350_sector_track((int)in1_s) != c350_sector_track((int)cur) ||
         c350_sector_track((int)out1_s) != c350_sector_track((int)cur)) {
         c350_irq_restore(sr);
         bj_refuse(BJ_WHY_FAR);
         return;
     }
-    if (!c350_ring_jump(pos + (u32)(d * (s32)C350_BLOCKS_PER_FRAME))) {
+    /* The loop moves by whole frames (13 ms), the play by the exact beats. */
+    if (bj_target(pos, beats, &to, &left))
+        to = pos + (u32)(d * (s32)C350_BLOCKS_PER_FRAME);
+    if (!c350_ring_jump(to)) {
         c350_irq_restore(sr);
         bj_refuse(BJ_WHY_FAR);
         return;
     }
+    quant_loops_shift((int)(to - pos));
     bj_write_rec(0x0C7E4D4Cu, (u32)in1, tin, msf_in, (u16)in1_s);
-    bj_write_rec(C350_LOOP_OUT_A, out + (u32)d, tout, msf_out, (u16)out1_s);
-    bj_write_rec(C350_LOOP_OUT_B, out + (u32)d, tout, msf_out, (u16)out1_s);
-    C350_LOOP_OUT_REQUEST = out + (u32)d;
-    C350_LOOP_OUT_CMD = out + (u32)d;
-    C350_LOOP_D1C0 = out + (u32)d;
+    bj_write_rec(C350_LOOP_OUT_A, out + (u32)d_out, tout, msf_out, (u16)out1_s);
+    bj_write_rec(C350_LOOP_OUT_B, out + (u32)d_out, tout, msf_out, (u16)out1_s);
+    C350_LOOP_OUT_REQUEST = out + (u32)d_out;
+    C350_LOOP_OUT_CMD = out + (u32)d_out;
+    C350_LOOP_D1C0 = out + (u32)d_out;
     c350_irq_restore(sr);
 
     (void)BJ_WRITE_MARGIN;
+    bj_left = left;
     beat_jump_last_beats = beats;
     beat_jump_loop_moves++;
     beat_jump_last_why = 0;
@@ -248,6 +296,7 @@ static void bj_do(int dir)
 {
     u32 n = beat_jump_size, k = bj_index(n), pos, target, why;
     int beats = dir > 0 ? (int)n : -(int)n;
+    s32 left = bj_left;
 
     beat_jump_presses++;
     if (C350_IS_USB_MODE != 1u) {
@@ -263,7 +312,7 @@ static void bj_do(int dir)
         return;
     }
     pos = c350_read_pos();
-    why = bj_target(pos, beats, &target);
+    why = bj_target(pos, beats, &target, &left);
     if (why) {
         bj_refuse(why);
         return;
@@ -279,6 +328,7 @@ static void bj_do(int dir)
         bj_refuse(BJ_WHY_FAR);
         return;
     }
+    bj_left = left;
     beat_jump_jumps++;
     beat_jump_last_why = 0;
     c350_ui_flash(dir > 0 ? bj_msg_fwd[k] : bj_msg_back[k]);
@@ -319,6 +369,8 @@ int c350_beat_jump_keys(void)
     bj_prev_w7 = w7;
     bj_prev_w8 = w8;
 
+    if (C350_PLAYER_STATE != C350_STATE_PLAYING && C350_PLAYER_STATE != C350_STATE_LOOPING)
+        bj_left = 0;                 /* paused or cued: a new start */
     if (!beat_jump_on)
         return 0;
 
