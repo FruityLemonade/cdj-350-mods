@@ -34,24 +34,8 @@ MODS = {
         old=0x0C0F6386,
         routine='payload:usbb_link_enter_source',
     ),
-    'usbb_link_keys': PoolRedirect(
-        what='USBdjLink: recognize USB+PC and handle the drive list controls (shared c350_ui_keys)',
-        target='main', fw_versions=('1.14',),
-        anchor=Anchor(sig=[0x3061, 0x9000, 0x3500, 0x8903, 0x0529, 0xE41B],
-                      index=12, literal=True),
-        old=0x0C0DC9B4,
-        routine='payload:c350_ui_keys',
-    ),
-    'usbb_link_display': PoolRedirect(
-        what='USBdjLink: show drive names and status on the 2-row FL display',
-        target='main', fw_versions=('1.14',),
-        anchor=Anchor(sig=[0x4F26, 0xD62E, 0x6260, 0x2228, 0x8909, 0xD32D],
-                      index=12, literal=True),
-        old=0x0C0679CC,
-        routine='payload:usbb_link_display',
-    ),
     'usbb_link_tick': PoolRedirect(
-        what='USBdjLink: run sync in the state tick, before the key handler (shared c350_tick)',
+        what='USBdjLink: USB+PC, the drive list and sync in the state tick, before the key handler (shared c350_tick)',
         target='main', fw_versions=('1.14',),
         # 0x0C0DA18E: movmu.l r10,@-r15; mov.l @(0x0C0DA240),r3; jsr/n @r3; mov.l; mov.b @r6,r0; cmp/eq #1,r0
         anchor=Anchor(sig=[0x4AF0, 0xD32B, 0x434B, 0xD62B, 0x6060, 0x8801], index=1, literal=True),
@@ -68,7 +52,7 @@ MODS = {
         routine='payload:usbb_tempo_pitch',
     ),
     'usbb_tempo_flash': PoolRedirect(
-        what='USBdjLink: sync messages, readouts, LOCK sign, PC lamp and phase meter (shared c350_ui)',
+        what='USBdjLink: drive list, sync messages, readouts, LOCK sign, PC lamp and phase meter (shared c350_ui)',
         target='main', fw_versions=('1.14',),
         # 0x0C0653BA: jsr/n @r3; bsr; nop; mov.l @(0x0C0654F4),r3; jsr/n @r3; mov #0,r2; mov #20,r4
         anchor=Anchor(sig=[0x434B, 0xBFA2, 0x0009, 0xD34C, 0x434B, 0xE200, 0xE414], index=3, literal=True),

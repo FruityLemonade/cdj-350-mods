@@ -267,6 +267,7 @@ void c350_ui_utility_draw(void)
  * title, for that pass only. Row 2 (artist, album, waveform) stays. */
 #define UI_PANEL_PACK       C350_FN(0x0C069058, void, (void))
 #define UI_CELLS_ROW1       ((volatile u8 *)0x0C9B89F4)
+#define UI_CELLS_ROW2       ((volatile u8 *)0x0C9B8A48)
 #define UI_CELL_BYTES       6u
 #define UI_FONT             ((const volatile u8 *)0x0C13EB3A)     /* 6 bytes per character code */
 #define UI_UTIL_EDITING     C350_U8(0x0C1CAF1D)
@@ -296,34 +297,50 @@ static void ui_flash_tick(void)
         ui_flash_msg = 0;
 }
 
-/* No message over UTILITY (its items show their value themselves) and
- * usbb_link's drive list. */
+/* No message over UTILITY (its items show their value themselves). */
 static int ui_flash_hidden(void)
 {
-    return UI_PANEL_TEST != 0 || UI_UTIL_EDITING == 1 || UI_UTIL_LEVEL == 2 || UI_UTIL_LEVEL == 3 ||
-           (UI_TEXT_ROW1[0] == 'U' && UI_TEXT_ROW1[1] == 'S' &&
-            UI_TEXT_ROW1[2] == 'B' && UI_TEXT_ROW1[3] == 'L');
+    return UI_PANEL_TEST != 0 || UI_UTIL_EDITING == 1 || UI_UTIL_LEVEL == 2 || UI_UTIL_LEVEL == 3;
 }
 
-/* usbb_link: the readouts, lamps and meter of a synced deck. */
+static void ui_draw(volatile u8 *cells, const char *text)
+{
+    u32 i, k;
+
+    for (i = 0; i < C350_UI_ROW_CHARS; i++) {
+        u32 ch = *text != '\0' ? (u8)*text++ : ' ';
+
+        for (k = 0; k < UI_CELL_BYTES; k++)
+            cells[i * UI_CELL_BYTES + k] = UI_FONT[ch * UI_CELL_BYTES + k];
+    }
+}
+
+void c350_ui_copy(char *out, const char *text)
+{
+    while ((*out++ = *text++) != '\0')
+        ;
+}
+
+/* usbb_link: the readouts, lamps and meter of a synced deck, and the drive list
+ * (1 = it has both rows). */
 void c350_usbb_link_readouts(void) __attribute__((weak, noinline));
 void c350_usbb_link_readouts(void) {}
+int usbb_link_rows(char *row1, char *row2) __attribute__((weak, noinline));
+int usbb_link_rows(char *row1, char *row2) { (void)row1; (void)row2; return 0; }
 
 /* Pool 0x0C0654F4 (read at 0x0C0653C0): the packer, the last step of every
  * display pass. */
 void c350_ui_panel_pack(void)
 {
     const char *msg = ui_flash_msg;
-    u32 i, k;
+    char row1[C350_UI_ROW_CHARS + 1], row2[C350_UI_ROW_CHARS + 1];
 
     c350_usbb_link_readouts();
-    if (msg != 0 && !ui_flash_over() && !ui_flash_hidden()) {
-        for (i = 0; i < C350_UI_ROW_CHARS; i++) {
-            u32 ch = *msg != '\0' ? (u8)*msg++ : ' ';
-
-            for (k = 0; k < UI_CELL_BYTES; k++)
-                UI_CELLS_ROW1[i * UI_CELL_BYTES + k] = UI_FONT[ch * UI_CELL_BYTES + k];
-        }
+    if (UI_PANEL_TEST == 0 && usbb_link_rows(row1, row2)) {
+        ui_draw(UI_CELLS_ROW1, row1);
+        ui_draw(UI_CELLS_ROW2, row2);
+    } else if (msg != 0 && !ui_flash_over() && !ui_flash_hidden()) {
+        ui_draw(UI_CELLS_ROW1, msg);
         c350_ui_flash_passes++;
     }
     UI_PANEL_PACK();
@@ -335,9 +352,6 @@ void c350_ui_panel_pack(void)
 int c350_bpm_lock_taken(void) __attribute__((weak, noinline));
 int c350_bpm_lock_taken(void) { return 0; }
 
-int c350_usbb_link_keys_ui(void) __attribute__((weak, noinline));
-int c350_usbb_link_keys_ui(void) { return 0; }
-
 void c350_loop_resize_keys(void) __attribute__((weak, noinline));
 void c350_loop_resize_keys(void) {}
 
@@ -346,7 +360,6 @@ int c350_beat_jump_keys(void) { return 0; }
 
 int c350_ui_keys(void)
 {
-    (void)c350_usbb_link_keys_ui();
     if (!c350_beat_jump_keys())
         c350_loop_resize_keys();
     ui_flash_tick();

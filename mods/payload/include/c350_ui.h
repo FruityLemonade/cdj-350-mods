@@ -79,6 +79,7 @@ void c350_ui_utility_row(const c350_ui_utility_item *it, char *out);
 
 /* ---- Shared key filter chain (pool 0x0C0C84A8 -> 0x0C0DC9B4) ---- */
 int c350_ui_keys(void);
+void c350_ui_copy(char *out, const char *text);
 /* 1 while usbb_link uses BPM LOCK as its sync button (USB link mode): a tap
  * isn't given back to stock. */
 int c350_bpm_lock_taken(void);
