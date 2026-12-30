@@ -6,6 +6,7 @@ acts as the shift key:
   - BPM LOCK + SEARCH + / - jumps forward / back by N beats (or Loop Moves an
     active loop) on the rekordbox beat grid, keeping position inside the beat.
   - BPM LOCK + LOOP DIVIDE + / - steps the jump size (1/2/4/8/16/32 beats).
+  - BPM LOCK + LOOP IN turns quantize off and on (quant_loops).
   - A plain BPM LOCK tap without a combo replays its press edge for stock use.
   - UTILITY > JUMP SIZE also views/cycles the jump size on the 2-row FL display.
 
