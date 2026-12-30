@@ -1,4 +1,3 @@
-#include "c350.h"
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * usbb_link: the USB drive C served by USBdjLink over the rear USB-B port.
@@ -33,10 +32,9 @@
  *
  * Addresses: USBdjLink docs/cdj850-block-layer.md (MAIN 1.13).
  */
-
-
-
-
+#include "c350.h"
+#include "beat_clock.h"
+#include "tempo_sync.h"
 
 enum {
     SECTOR = 512, LETTER = 'C', MODE_HOST = 1, MODE_FUNCTION = 2,
@@ -101,23 +99,7 @@ enum { MOUNTED, OFF, SWITCHING, LIST, MOUNTING, DETACHING, EXITING, SWITCH_VIA_H
 #define C350_UI_FLAG_USBB_LINK_OFF 0u
 #define C350_UI_FLAG_SHARE_METADATA 0u
 #define STOCK_CONFIG        ((const u8 *)0x0C1CAAFCu)
-#define TEMPO_REF_BPM_MASK  0x3FFFu
-#define TEMPO_REF_BUSY      0x4000u
-#define TEMPO_REF_GRANTED   0x8000u
-#define TEMPO_REF_ROLE      (TEMPO_REF_BUSY | TEMPO_REF_GRANTED)
-#define TEMPO_REF_MASTER    TEMPO_REF_ROLE
-#define TEMPO_REF_SUPPORTED 0x10000u
-#define TEMPO_REF_BEAT_CONTROL 0x20000u
-#define TEMPO_REF_REVISION  0x40000u
-#define PHASE_BEAT          1024u
-#define PHASE_BAR           (4u * PHASE_BEAT)
-#define PHASE_MASK          (PHASE_BAR - 1u)
-#define PHASE_MAX_AGE_MS    160u
-static inline u32 usbb_tempo_requested(void) { return 0; }
 static inline void shared_media_reset(int on) { (void)on; }
-static inline void shared_media_tick(void) {}
-static inline void usbb_tempo_tick(int a, u32 b, u32 c) { (void)a; (void)b; (void)c; }
-static inline void usbb_quantized_play_tick(int on) { (void)on; }
 static inline unsigned panel_encode_ascii(const u16 *src, u8 *dst, unsigned n)
 {
     unsigned i;
@@ -254,6 +236,11 @@ static int link_active(void)
 {
     return usbb_link_status != OFF && usbb_link_status != EXITING &&
            usbb_link_status != SWITCH_VIA_HOST;
+}
+
+int usbb_link_mode(void)
+{
+    return link_active();
 }
 
 static void pipe_restart(unsigned pipe)
@@ -735,6 +722,8 @@ static void serve_phase(u32 value, u32 index, unsigned length)
                 tempo_reference |= TEMPO_REF_BEAT_CONTROL;
                 if (value & 0x1000u)
                     tempo_reference |= TEMPO_REF_REVISION;
+                if (value & 0x8000u)
+                    tempo_reference |= TEMPO_REF_OFFER_BEAT;
             }
             flags = phase_local_flags;
             put32(phase_pkt + 20, mounted ? phase_local_track : 0);
@@ -1268,6 +1257,36 @@ void usbb_link_enter_source(void)
 }
 
 u32 usbb_link_display(u32 mode, int arg);
+
+/* From the shared state tick (common/c350_tick.c), before the key handler. */
+void usbb_link_tick(void)
+{
+    u32 now = C350_TICK_MS, bpm, clock, peer, reference, sr;
+
+    if (usbb_link_status != MOUNTED) {
+        phase_local = 0;
+        phase_local_flags = 0;
+        phase_peer = 0;
+        tempo_reference = 0;
+        usbb_quantized_play_tick(0);
+        usbb_tempo_tick(0, 0, 0);
+        return;
+    }
+    /* Resolve queued Play before a lost reference can clear sync state. */
+    usbb_quantized_play_tick(host_ready && !lost_host && !want_exit);
+    if (now - phase_local_at < 10u)
+        return;
+    reference = usbb_tempo_reference(&peer);
+    usbb_tempo_tick(1, reference, peer);
+    clock = usbb_phase_sample(&bpm);
+    sr = irq_save();
+    phase_local = clock;
+    phase_local_bpm = bpm;
+    phase_local_flags = usbb_tempo_flags();
+    phase_local_track = USBB_LOADED_TRACK;
+    phase_local_at = now;
+    irq_restore(sr);
+}
 
 int c350_usbb_link_keys_ui(void)
 {

@@ -16,7 +16,7 @@ pool-word redirects, no cave bytes.
 """
 from sigpatch import Anchor, PoolRedirect
 
-PAYLOAD_COMMON = ('c350_info',)
+PAYLOAD_COMMON = ('c350_info', 'c350_tick')
 
 
 def _redirect(what, sig, index, old, routine):
@@ -38,7 +38,7 @@ MODS = {
         0x0C0D664A, 'c350_info_scroll'),
     # 0x0C0DA18E: movmu.l r10,@-r15; mov.l @(0x0C0DA240),r3; jsr/n @r3; mov.l; mov.b @r6,r0; cmp/eq #1,r0
     'waveform_tick': _redirect(
-        "waveform: read rekordbox's detailed waveform of the loaded track",
+        "waveform: read rekordbox's detailed waveform of the loaded track (shared c350_tick)",
         [0x4AF0, 0xD32B, 0x434B, 0xD62B, 0x6060, 0x8801], 1,
-        0x0C0D9006, 'waveform_tick'),
+        0x0C0D9006, 'c350_tick'),
 }

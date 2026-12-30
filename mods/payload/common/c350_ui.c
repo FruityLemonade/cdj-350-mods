@@ -305,6 +305,10 @@ static int ui_flash_hidden(void)
             UI_TEXT_ROW1[2] == 'B' && UI_TEXT_ROW1[3] == 'L');
 }
 
+/* usbb_link: the readouts, lamps and meter of a synced deck. */
+void c350_usbb_link_readouts(void) __attribute__((weak, noinline));
+void c350_usbb_link_readouts(void) {}
+
 /* Pool 0x0C0654F4 (read at 0x0C0653C0): the packer, the last step of every
  * display pass. */
 void c350_ui_panel_pack(void)
@@ -312,6 +316,7 @@ void c350_ui_panel_pack(void)
     const char *msg = ui_flash_msg;
     u32 i, k;
 
+    c350_usbb_link_readouts();
     if (msg != 0 && !ui_flash_over() && !ui_flash_hidden()) {
         for (i = 0; i < C350_UI_ROW_CHARS; i++) {
             u32 ch = *msg != '\0' ? (u8)*msg++ : ' ';
@@ -326,6 +331,9 @@ void c350_ui_panel_pack(void)
 
 /* ---- Shared key filter chain (pool 0x0C0C84A8) ---- */
 #define UI_KEYS_CHECK       C350_FN(0x0C0DC9B4, int, (void))
+
+int c350_bpm_lock_taken(void) __attribute__((weak, noinline));
+int c350_bpm_lock_taken(void) { return 0; }
 
 int c350_usbb_link_keys_ui(void) __attribute__((weak, noinline));
 int c350_usbb_link_keys_ui(void) { return 0; }

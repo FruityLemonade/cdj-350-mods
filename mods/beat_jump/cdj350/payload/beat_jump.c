@@ -334,7 +334,7 @@ int c350_beat_jump_keys(void)
         return 1;
     } else if (bj_shift_held) {
         bj_shift_held = 0;
-        if (!bj_shift_used)
+        if (!bj_shift_used && !c350_bpm_lock_taken())
             bj_replay_tap = 1u;  /* plain tap: pass through to stock BPM LOCK */
         bj_shift_used = 0;
     }

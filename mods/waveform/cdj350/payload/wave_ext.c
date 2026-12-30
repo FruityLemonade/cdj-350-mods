@@ -261,7 +261,8 @@ static void ext_step(void)
     }
 }
 
-static void ext_tick(void)
+/* From the shared state tick (common/c350_tick.c). */
+void waveform_tick(void)
 {
     u32 now = C350_TICK_MS, record;
     u8 st = C350_PLAYER_STATE;
@@ -293,11 +294,4 @@ static void ext_tick(void)
         return;
     ext_step();
     ext_op_ms = C350_TICK_MS;
-}
-
-/* Pool 0x0C0DA240 (read at 0x0C0DA190): the first call of the state tick. */
-void waveform_tick(void)
-{
-    C350_FN(0x0C0D9006, void, (void))();
-    ext_tick();
 }
