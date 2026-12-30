@@ -540,45 +540,63 @@ def test_the_players_own_list_copy_leaves_the_open_list(p):
     _call(p, m, "c350_ui_utility_select", 3, 5)            # SORT KEY still finds it
     assert m.u32(_sym(p, "browse_resorted")) == opened + 1
 
-# ---- match marks ----
+# ---- key marks ----
 
-PITCH = 0x0CD4853E
-# at 128.00 in 8A: 21 fits in both, 22 only in key, 23 only in BPM, 24 in neither, 25 has no values
+MASTER_TEMPO, TEMPO_RANGE = 0x0CD48BC4, 0x0CD48BC5
+# with the master in 8A 20, 21 and 22 fit, 23 and 24 do not, 25 has no values
 MIXED = [(24, 10000, 3), (22, 10000, 2), (20, 12800, 1), (21, 13500, 2), (23, 12100, 3), (25, 0, 0)]
 WHEEL = {1: "8A", 2: "9A", 3: "2B"}
 
 
-def _loaded(pk, m, rid, bpm, pitch=0):
-    _playing(m, rid)
-    key = next((WHEEL.get(k, "") for i, _, k in MIXED if i == rid), "")
-    meta = _sym(pk, "io_cache")                            # as noted by info_order_track_row
-    m.put32(meta, rid)
-    m.write(meta + 5, key.encode() + b"\0")
-    m.write(0x0CD48534, b"\x02")                           # the browser may be shown
-    m.write(0x0C9B8162, struct.pack(">h", 5))
-    m.put32(REC + 0x18, 1 if bpm else 0)
-    m.put32(REC + 0x1C, bpm)
-    m.write(PITCH, struct.pack(">h", pitch))
+@pytest.mark.parametrize("key,master,fits", [
+    (16, 16, 1), (18, 16, 1), (14, 16, 1), (17, 16, 1), (19, 16, 0), (20, 16, 0), (24, 2, 1), (0, 0, 0)])
+def test_keys_that_fit(p, key, master, fits):
+    assert _call(p, _mem(p), "browse_keys_fit", key, master) == fits
 
 
-@pytest.mark.parametrize("bpm,playing,fit", [
-    (12800, 12800, 1), (13568, 12800, 1), (13569, 12800, 0), (12032, 12800, 1), (12031, 12800, 0),
-    (0, 12800, 0), (12800, 0, 0), (99950, 99950, 0)])
-def test_bpms_that_fit(p, bpm, playing, fit):
-    assert _call(p, _mem(p), "browse_bpm_fits", bpm, playing) == fit
-
-
-def test_marks_for_key_bpm_and_both(pk):
+def test_marks_go_by_the_key_you_would_hear():
+    if not payloadbuild.have_toolchain():
+        pytest.skip("sh-elf toolchain not installed")
+    pk = payloadbuild.build(["browse", "info_order", "track_list", "usbb_link"], "cdj350")
     m = _key_mem(pk, WHEEL)
     _call(pk, m, "browse_mount_export", 3)
-    _loaded(pk, m, 20, 12800)
+    _playing(m, 20)
     _request(pk, m, 0)
     _results(m, MIXED)
     _hook(pk, m, RESULTS)
-    _call(pk, m, "browse_tick")
-    assert [_title(pk, m, i, "T") for i in (20, 21, 22, 23, 24, 25)] == ["T", "+T", "=T", ":T", "T", "T"]
-    m.write(PITCH, struct.pack(">h", -600))                # the mark follows the tempo slider
-    assert _title(pk, m, 21, "T") == "=T"
+    m.add(MASTER_TEMPO, b"\0\1")
+    marked = lambda: {i for i, _, _ in MIXED if _title(pk, m, i, "T") == "=T"}
+    assert marked() == set()                               # no link
+
+    def master(key):
+        m.put32(_sym(pk, "usbb_link_status"), 0)           # MOUNTED
+        m.put32(_sym(pk, "host_ready"), 1)
+        m.put32(_sym(pk, "lost_host"), 0)
+        m.put32(_sym(pk, "master_key"), key)
+        m.put32(_sym(pk, "master_key_at"), m.u32(0x0CD2DCC0))
+
+    def pitch(value):
+        m.put32(_sym(pk, "shown_pitch"), value & 0xFFFFFFFF)
+
+    master(0)                                              # no master
+    assert marked() == set()
+    master(16)
+    assert marked() == {20, 21, 22}
+    master(6)                                              # 3A: 8A sounds like that at + 6 %
+    assert marked() == set()
+    pitch(600)
+    assert marked() == {20, 21, 22}
+    pitch(0)
+    # sync on, MASTER TEMPO off: a track plays at the master's 128 BPM
+    master(16)
+    m.put32(_sym(pk, "usbb_tempo_state"), 2)
+    m.put32(_sym(pk, "sync_bpm"), 3200)
+    m.write(TEMPO_RANGE, b"\4")
+    assert marked() == {20}                                # 21 goes down a semitone, 22 up four
+    m.write(TEMPO_RANGE, b"\1")                            # 100 BPM can't follow within 6 %
+    assert marked() == {20, 22}
+    m.write(MASTER_TEMPO, b"\1")
+    assert marked() == {20, 21, 22}
 
 
 def test_nothing_of_this_without_the_track_list_mod(p):

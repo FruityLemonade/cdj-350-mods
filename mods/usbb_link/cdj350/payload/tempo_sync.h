@@ -27,6 +27,8 @@ void usbb_quantized_play_tick(int source_ready);
 unsigned usbb_tempo_requested(void);
 unsigned usbb_tempo_flags(void);
 u32 usbb_tempo_reference(u32 *peer_phase);
+u32 usbb_sync_bpm(void);
+int usbb_sync_pitch(u32 bpm100, s32 *pitch);
 int usbb_tempo_on_display(s32 *pitch);
 extern volatile u32 usbb_sync_master;
 u32 usbb_playing_bpm100(u32 base);

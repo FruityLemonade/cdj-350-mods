@@ -4,14 +4,15 @@ Each release publishes two CDJ-350 firmware builds from the browser patcher:
 - **Standard** — mods tested on a real CDJ-350 (for playing out).
 - **Experimental** — everything in Standard plus newer ports that have only been tested in the emulator (or, where noted, fixed on a real CDJ-850).
 
-## Standard 1.28 / Experimental 1.30 — not released
+## Standard 1.33 / Experimental 1.34 — not released
 
-Nothing new here has run on a real CDJ-350 yet, only in the emulator. The number 1.29 was already used for a test build.
+Nothing new here has run on a real CDJ-350 yet, only in the emulator. The numbers from 1.28 to 1.32 were used for test builds.
 
-### Experimental 1.30
-- **BPM, key and match marks in track lists (`track_list` + `browse`)**: a USB track list sorted by BPM or key shows that value before each title. `=` marks tracks whose key fits the loaded track, `:` those within 6 % of the BPM that is playing, and `+` those where both fit. Played tracks get a filled star instead of `*`, and sorting by key now follows the Camelot wheel. Based on [irvingjrrr-debug's CDJ-350 mods](https://github.com/irvingjrrr-debug/cdjs-350-mod).
+### Experimental 1.34
+- **BPM and key in track lists (`track_list` + `browse`)**: a USB track list sorted by BPM or key shows that value before each title. Played tracks get a filled star instead of `*`, and sorting by key now follows the Camelot wheel. Based on [irvingjrrr-debug's CDJ-350 mods](https://github.com/irvingjrrr-debug/cdjs-350-mod).
+- **Key matches (`track_list` + `usbb_link`)**: with two decks on USBdjLink, `=` marks the tracks whose key mixes with the track on the master deck, going by the Camelot wheel. For 8A that's 8A, 7A, 9A and 8B. The marks go by the key you hear: with `MASTER TEMPO` off, the shift from the tempo counts. It needs USBdjLink 0.4.1 and this build on both decks.
 
-### Standard 1.28
+### Standard 1.33
 - No change you can see. The number is new because `browse` contains the code above, switched off.
 
 ## Standard 1.26 / Experimental 1.27 — 2026-12-30
