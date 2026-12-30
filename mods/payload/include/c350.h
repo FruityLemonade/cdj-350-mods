@@ -52,10 +52,10 @@ typedef signed int s32;
 #define c350_bpm_lock_cmd       C350_FN(0x0C0C62F8, u32, (u32 cmd, u32 a, u32 b))
 
 /* The pitch the deck plays at: command 9 through the player's own pool word
- * (0x0C0C7FAC), which usbb_link redirects while it follows another deck. */
+ * (0x0C0D6460), which usbb_link redirects while it follows another deck. */
 static inline s32 c350_effective_pitch(void)
 {
-    return C350_FN(C350_U32(0x0C0C7FACu), s32, (u32, u32, u32))(9, 0, 0);
+    return C350_FN(C350_U32(0x0C0D6460u), s32, (u32, u32, u32))(9, 0, 0);
 }
 
 /* ---- Track records (the DB record of a track handle, 0x35C bytes) ---- */

@@ -45,9 +45,9 @@ MODS = {
     'usbb_tempo_pitch': PoolRedirect(
         what='USBdjLink: supply the linked pitch to the stock playback speed calculation',
         target='main', fw_versions=('1.14',),
-        # 0x0C0C7DFA: mov #9,r4; mov.l @(0x0C0C7FAC),r7; jsr @r7; mov r6,r5; mov.l; mov #0,r2; mov.w r0,@r4
-        # (the pitch). Two more calls of 0x0C0C62F8 read the word; the payload passes their commands on.
-        anchor=Anchor(sig=[0xE409, 0xD76B, 0x470B, 0x6563, 0xD46B, 0xE200, 0x2401], index=1, literal=True),
+        # 0x0C0D6250: mov #0,r6; mov #9,r4; mov.l @(0x0C0D6460),r2; jsr @r2; mov r6,r5; mov.l; mov.w r0,@r1
+        # (the pitch the speed is worked out from, each state tick).
+        anchor=Anchor(sig=[0xE600, 0xE409, 0xD282, 0x420B, 0x6563, 0xD182, 0x2101], index=2, literal=True),
         old=0x0C0C62F8,
         routine='payload:usbb_tempo_pitch',
     ),
