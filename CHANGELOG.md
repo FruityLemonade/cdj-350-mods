@@ -4,6 +4,10 @@ Each release publishes two CDJ-350 firmware builds from the browser patcher:
 - **Standard** — mods tested on a real CDJ-350 (for playing out).
 - **Experimental** — everything in Standard plus newer ports that have only been tested in the emulator (or, where noted, fixed on a real CDJ-850).
 
+## Unreleased
+
+- **Stacked waveforms (`waveform` + `usbb_link`)**: a second kind of phase meter for two decks on USBdjLink. The other deck's waveform is on the top row with its peaks down, this deck's on the bottom row with its peaks up, and beats that play together stand above each other. Turn the INFO rotary one click past the phase meter. It needs a USBdjLink version that passes waveforms on. Emulator tested only.
+
 ## Standard 1.24 / Experimental 1.25
 
 Nothing new here has run on a real CDJ-350 yet, only in the emulator.
