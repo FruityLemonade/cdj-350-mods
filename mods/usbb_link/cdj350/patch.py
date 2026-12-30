@@ -3,7 +3,8 @@
 
 Ports the SH7263 USB-B function-mode link, MSC mount/unmount flow, USB+PC
 entry, the 2-row FL drive list, and two-deck Tempo and Beat Sync with BPM LOCK
-as the sync button. Shared metadata (cues, History, Tag List) is not ported.
+as the shift button (+ TEMPO RANGE sync, + MASTER TEMPO master), and eject with
+USB STOP. Shared metadata (cues, History, Tag List) is not ported.
 """
 from sigpatch import Anchor, PoolRedirect
 

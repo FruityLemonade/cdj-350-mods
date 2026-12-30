@@ -11,11 +11,19 @@ Nothing new here has run on a real CDJ-350 yet, only in the emulator.
 ### Experimental 1.25
 - **Waveform (`waveform`)**: tracks analysed in rekordbox are drawn from its detailed waveform, so the peaks stand out and quiet parts don't look like silence. Other tracks are drawn from the buffered audio as before. The playhead is now one line over the whole height.
 - **88.2 and 96 kHz FLAC (`flac` + `hires`)**, and read-ahead for WAV and AIFF at these rates.
-- **USB link (`usbb_link`)**: it couldn't connect in earlier builds. The drive list, mounting and leaving the link are rewritten after the CDJ-850's. It also needs a USBdjLink version that knows the CDJ-350.
-- **Tempo and Beat Sync over USBdjLink (`usbb_link`)**: `BPM LOCK` is the sync button, `BPM LOCK` + `MASTER TEMPO` claims the master role, Play starts on the beat, and the phase meter shows both decks' beats. All of this is only active on the USB link. From a stick, `BPM LOCK` works as before.
+- **USB link (`usbb_link`)**: it couldn't connect in earlier builds. The drive list, mounting and leaving the link are rewritten after the CDJ-850's. Hold `USB STOP` for 1.5 seconds to eject a computer drive (the bridge has to support it, so Linux for now). It also needs a USBdjLink version that knows the CDJ-350.
+- **Tempo and Beat Sync over USBdjLink (`usbb_link`)**: `BPM LOCK` + `TEMPO RANGE` turns sync on and off, `BPM LOCK` + `MASTER TEMPO` claims the master role, Play starts on the beat, and the phase meter shows both decks' beats. All of this is only active on the USB link. `BPM LOCK` alone works as before, except while sync is on, when it does nothing.
+- **Quick quantize (`quant_loops` + `beat_jump`)**: `BPM LOCK` + `LOOP IN` turns quantize off and on again without `UTILITY`. Not saved.
+- **WAV decoding in one pass (`wav_one_pass`)**: less work for the processor, same audio.
+- **No leftover loops (`loop_load_reset`)**: `RELOOP` no longer starts the previous track's loop after you load a track from the list.
+- **Standby with a paused track (`auto_standby`)**: the deck also goes to standby when a USB track has been paused or cued for the time set in `AUTO STANDBY`.
+- Not ported: the CDJ-850's faster start from memory cues. The CDJ-350 has no memory cues, and the emulator never reached that code.
 
 ### Standard 1.24 & Experimental 1.25
 - **Sort (`browse`)**: changing `SORT` did nothing in a track list you had left and opened again. It now re-sorts that list too.
+
+### Patcher page
+- Shorter build cards, a printable button cheat sheet for the chosen build, and feature tables without the how-to column.
 
 ## Standard 1.22 / Experimental 1.23 — 2026-12-30
 
