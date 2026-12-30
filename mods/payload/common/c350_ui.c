@@ -330,6 +330,10 @@ void c350_usbb_link_readouts(void) {}
 int usbb_link_rows(char *row1, char *row2) __attribute__((weak, noinline));
 int usbb_link_rows(char *row1, char *row2) { (void)row1; (void)row2; return 0; }
 
+/* cue_points: 1 = its list is open and has both rows. */
+int c350_cue_points_rows(char *row1, char *row2) __attribute__((weak, noinline));
+int c350_cue_points_rows(char *row1, char *row2) { (void)row1; (void)row2; return 0; }
+
 /* Pool 0x0C0654F4 (read at 0x0C0653C0): the packer, the last step of every
  * display pass. */
 void c350_ui_panel_pack(void)
@@ -338,7 +342,7 @@ void c350_ui_panel_pack(void)
     char row1[C350_UI_ROW_CHARS + 1], row2[C350_UI_ROW_CHARS + 1];
 
     c350_usbb_link_readouts();
-    if (UI_PANEL_TEST == 0 && usbb_link_rows(row1, row2)) {
+    if (UI_PANEL_TEST == 0 && (usbb_link_rows(row1, row2) || c350_cue_points_rows(row1, row2))) {
         ui_draw(UI_CELLS_ROW1, row1);
         ui_draw(UI_CELLS_ROW2, row2);
     } else if (msg != 0 && !ui_flash_over() && !ui_flash_hidden()) {
@@ -363,10 +367,14 @@ void c350_quick_quantize(void) {}
 int c350_beat_jump_keys(void) __attribute__((weak, noinline));
 int c350_beat_jump_keys(void) { return 0; }
 
+void c350_cue_points_keys(void) __attribute__((weak, noinline));
+void c350_cue_points_keys(void) {}
+
 int c350_ui_keys(void)
 {
     if (!c350_beat_jump_keys())
         c350_loop_resize_keys();
+    c350_cue_points_keys();
     ui_flash_tick();
     return UI_KEYS_CHECK();
 }
