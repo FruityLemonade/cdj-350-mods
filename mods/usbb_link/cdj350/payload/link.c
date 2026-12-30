@@ -1474,7 +1474,7 @@ static int stop_held(void)
 /* The mounted export, or the one shown in the drive list. */
 static void start_eject(void)
 {
-    unsigned i, drive;
+    unsigned i, j, drive;
     u32 sr;
 
     if (usbb_link_status == LIST && notice_shown()) {
@@ -1486,9 +1486,16 @@ static void start_eject(void)
         (usbb_link_status == MOUNTED || usbb_link_status == LIST)) {
         drive = usbb_link_status == MOUNTED ? usbb_link_drive
                                             : drive_lists[drive_bank][cursor].source;
-        for (i = 0; i < usbb_link_drives; i++)
-            if (drive_lists[drive_bank][i].source == drive)
-                row_copy(&eject_row, &drive_lists[drive_bank][i]);
+        for (i = 0; i < usbb_link_drives; i++) {
+            const struct drive_row *row = &drive_lists[drive_bank][i];
+
+            if (row->source != drive)
+                continue;
+            eject_row.source = row->source;
+            eject_row.len = row->len;
+            for (j = 0; j < row->len; j++)
+                eject_row.name[j] = row->name[j];
+        }
         notice = 0;
         eject_drive = drive;
         if (usbb_link_status == LIST) {
