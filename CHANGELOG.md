@@ -4,6 +4,16 @@ Each release publishes two CDJ-350 firmware builds from the browser patcher:
 - **Standard** — mods tested on a real CDJ-350 (for playing out).
 - **Experimental** — everything in Standard plus newer ports that have only been tested in the emulator (or, where noted, fixed on a real CDJ-850).
 
+## Standard 1.35 / Experimental 1.36 — not released
+
+Nothing new here has run on a real CDJ-350 yet, only in the emulator.
+
+### Experimental 1.36
+- **Cue points on the knob (`cue_points`)**: hold `BPM LOCK` and turn the rotary selector to see the track's rekordbox cues, up to 8 with hot cues first, and push it to play from the one shown. With `QUANTIZE` on, a playing track jumps on the next beat, without a gap. Letting go of `BPM LOCK` closes the list, and a tap of it works as before. By [irvingjrrr-debug](https://github.com/irvingjrrr-debug/cdjs-350-mod), adapted to our builds.
+
+### Standard 1.35
+- No change you can see. The number is new because shared code contains hooks for the above, unused.
+
 ## Standard 1.33 / Experimental 1.34 — not released
 
 Nothing new here has run on a real CDJ-350 yet, only in the emulator. The numbers from 1.28 to 1.32 were used for test builds.
