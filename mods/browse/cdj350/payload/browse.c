@@ -437,10 +437,18 @@ static void resort_open(u32 order)
     u32 i;
 
     sort_generation++;
-    if (!r || !export_mounted || C350_U32(r + RESULTS_MAGIC_OFF) != RESULTS_MAGIC ||
-        RESULTS_ROWS(r) != open_rows || RESULTS_INDEX(r) != open_index ||
-        RESULTS_COUNT(r) != open_count || !usb_request(RESULTS_SELECTION(r)))
+    if (!r || !export_mounted)
         return;
+    if (C350_U32(r + RESULTS_MAGIC_OFF) != RESULTS_MAGIC ||
+        RESULTS_ROWS(r) != open_rows || RESULTS_INDEX(r) != open_index ||
+        RESULTS_COUNT(r) != open_count || !usb_request(RESULTS_SELECTION(r))) {
+        /* Another list, or this one reopened from the menu cache with new
+         * buffers. The browser asks for it again: with the new order in the
+         * request a track list is built anew, sorted. */
+        if (BROWSE_UI_STATE == 4)
+            STOCK_BROWSE_REDRAW();
+        return;
+    }
     index = (volatile u16 *)open_index;
     for (i = 0; i < open_count; i++)
         index[i] = open_stock[i];

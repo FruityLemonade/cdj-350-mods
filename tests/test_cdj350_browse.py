@@ -396,7 +396,11 @@ def test_sort_change_leaves_replaced_results_alone(p):
     m.put32(RESULTS + 0x44, ROWS + 0x100)                  # the results now hold another list
     _call(p, m, "c350_ui_utility_select", 3, 5)
     assert _order(m, 4) == [0, 1, 2, 3] and m.u32(_sym(p, "browse_resorted")) == 0
-    assert _calls(m, 11) == 0
+    assert _calls(m, 11) == 1                              # but asked for again: a list from the menu cache
+    m.put32(0x0C9998F0, 2)                                 # browser waiting for a reply
+    _call(p, m, "c350_ui_utility_select", 3, 5)
+    assert _calls(m, 11) == 1
+    m.put32(0x0C9998F0, 4)
     m.put32(RESULTS + 0x44, ROWS)
     _call(p, m, "browse_unmount_export", 0x55, 3)          # the export closed
     _call(p, m, "c350_ui_utility_select", 3, 5)
