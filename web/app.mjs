@@ -1,157 +1,187 @@
 import stock from "./stock.mjs";
-import { repackStock, validVersion, verifyStock } from "./firmware.mjs";
 
 const get = (id) => document.getElementById(id);
+const steps = [...document.querySelectorAll(".step")];
+const builds = get("builds");
+const dropzone = get("dropzone");
 const picker = get("firmware");
 const pick = get("pick");
-const dropzone = get("dropzone");
-const buildOptions = get("builds");
-const buildDetails = get("build-details");
-const alwaysOnList = get("always-on-list");
-const toggleableList = get("toggleable-list");
-const version = get("version");
 const build = get("build");
 const download = get("download");
-const patchCount = get("patch-count");
+
+const LABEL_OFFSET = 0x60000; // "CDJ-350", then the version at +0x10
+const STEP_CHOOSE = 1, STEP_FILE = 2, STEP_PATCH = 3, STEP_INSTALL = 4;
 
 let input = null;
-let checking = false;
+let busy = false;
 let fileAttempt = 0;
 let downloadUrl = null;
-let activeWorker = null;
 let displayedPatchCount = -1;
+let chosen = stock.builds[0];
 
-const buildsById = new Map(stock.builds.map((item) => [item.id, item]));
-const selectedBuildId = () => buildOptions.querySelector("input:checked")?.value ?? stock.builds[0]?.id ?? "stable";
-
-for (const [index, option] of stock.builds.entries()) {
-  const card = get("build-template").content.cloneNode(true);
-  const radio = card.querySelector("input");
-  radio.value = option.id;
-  radio.checked = index === 0;
-  card.querySelector(".build-title strong").textContent = option.title;
-  const badge = card.querySelector(".badge");
-  badge.textContent = option.badge;
-  badge.dataset.kind = option.id;
-  card.querySelector(".build-desc").textContent = option.description;
-  get("build-options").append(card);
+function el(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children);
+  return node;
 }
 
-function renderFeatureList(list, items) {
-  list.replaceChildren();
-  for (const label of items) {
-    const li = document.createElement("li");
-    li.textContent = label;
-    list.append(li);
+// ---- Page content from patcher.py
+
+const inBuild = (feature, build) => feature.builds.includes(build.id);
+
+function buildCard(option, index) {
+  const radio = el("input");
+  Object.assign(radio, { type: "radio", name: "build", id: `build-${option.id}`, value: option.id, checked: index === 0 });
+  const list = el("ul");
+  const base = stock.builds[index - 1];
+  if (base) list.append(el("li", "all", `Everything in the ${base.title.toLowerCase()}`));
+  for (const feature of stock.features) {
+    if (inBuild(feature, option) && !(base && inBuild(feature, base))) list.append(el("li", "", feature.name));
   }
+  const card = el("label", "build", el("strong", "", `${option.title} `, el("span", "version", `(${option.version})`)), radio,
+    el("span", "badge", option.badge), el("p", "", option.description), list);
+  card.dataset.build = option.id;
+  return card;
 }
 
-function status(message, tone = "") {
-  get("status").textContent = message;
-  get("status").dataset.tone = tone;
+function featureRow(feature) {
+  const name = el("th", "", el("strong", "", feature.name), el("span", "", feature.what));
+  name.scope = "row";
+  if (feature.emulatorOnly) name.append(el("span", "emu", "Only run in the emulator so far"));
+  if (feature.danger) name.append(el("span", "emu danger", feature.danger));
+  const use = el("td", "use", feature.use);
+  if (feature.switch) use.append(el("span", "utility", `UTILITY: ${feature.switch}`));
+  const cells = stock.builds.map((option) => {
+    const has = inBuild(feature, option);
+    const cell = el("td", has ? "has" : "has no", has ? "✓ Yes" : "No");
+    cell.dataset.label = shortTitle(option);
+    return cell;
+  });
+  return el("tr", "", name, use, ...cells);
 }
 
-async function updatePatchCount(method) {
-  if (!stock.counterUrl) return;
-  try {
-    const response = await fetch(stock.counterUrl, {
-      method,
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-      keepalive: method === "POST",
-    });
-    if (!response.ok) return;
-    const { count } = await response.json();
-    if (!Number.isSafeInteger(count) || count <= displayedPatchCount) return;
-    displayedPatchCount = count;
-    patchCount.textContent = `${count.toLocaleString()} firmware ${count === 1 ? "build" : "builds"} completed`;
-    patchCount.hidden = false;
-  } catch {
-    // The counter is independent of the firmware download.
+function shortTitle(option) {
+  return option.title.replace(/ build$/, "");
+}
+
+function featureGroup([title, features]) {
+  const columns = el("colgroup", "", el("col"), el("col"), ...stock.builds.map(() => el("col", "has")));
+  const heads = ["Feature", "How to use it", ...stock.builds.map(shortTitle)].map((text) => {
+    const head = el("th", "", text);
+    head.scope = "col";
+    return head;
+  });
+  const table = el("table", "", columns, el("thead", "", el("tr", "", ...heads)),
+    el("tbody", "", ...features.map(featureRow)));
+  table.setAttribute("aria-label", title);
+  return el("div", "group", el("h3", "", title), table);
+}
+
+builds.append(...stock.builds.map(buildCard));
+const groups = new Map();
+for (const feature of stock.features) groups.set(feature.group, [...(groups.get(feature.group) ?? []), feature]);
+get("feature-groups").append(...[...groups].map(featureGroup));
+
+// ---- Steps
+
+function show(current, focus = true) {
+  for (const step of steps) {
+    const number = Number(step.dataset.step);
+    const state = number === current ? "active" : number < current ? "done" : "todo";
+    step.dataset.state = state;
+    step.querySelector(".step-body").hidden = state !== "active";
+    if (state === "active") step.setAttribute("aria-current", "step");
+    else step.removeAttribute("aria-current");
+    const change = step.querySelector(".change");
+    if (change) change.hidden = state !== "done";
+  }
+  get("summary-1").textContent = current > STEP_CHOOSE ? `${chosen.title} ${chosen.version}` : "";
+  get("summary-2").textContent = current > STEP_FILE ? `CDJ-350 v${stock.stockVersion}, verified` : "";
+  get("summary-3").textContent = current > STEP_PATCH ? "Patched and verified" : "";
+  get("to-patch").hidden = !input;
+  if (current === STEP_PATCH) preparePatch();
+  if (focus) {
+    const step = steps[current - 1];
+    step.querySelector("h3").focus({ preventScroll: true });
+    step.scrollIntoView({ block: "start" });
   }
 }
 
 function resetDownload() {
-  if (activeWorker) {
-    activeWorker.terminate();
-    activeWorker = null;
-  }
   if (downloadUrl) URL.revokeObjectURL(downloadUrl);
   downloadUrl = null;
   download.removeAttribute("href");
-  download.hidden = true;
-  build.hidden = false;
 }
 
-function renderControls() {
-  const buildId = selectedBuildId();
-  const chosen = buildsById.get(buildId);
-  const isStock = buildId === "stock";
-  const badFormat = !validVersion(version.value);
-  const sameVersion = !isStock && version.value === stock.stockVersion;
-  const invalid = badFormat || sameVersion;
-  const versionHelp = get("version-help");
-  versionHelp.textContent = isStock
-    ? `Enter ${stock.stockVersion} for an exact copy of the original file.`
-    : `Choose a version that differs from stock v${stock.stockVersion}.`;
-  build.textContent = isStock ? "Repack firmware" : "Patch firmware";
-  get("input-summary").textContent = input ? `Verified v${stock.stockVersion}` : checking ? "Verifying…" : "Awaiting file";
-  get("build-summary").textContent = chosen ? chosen.title : "—";
-  if (chosen && (chosen.alwaysOn.length || chosen.toggleable.length)) {
-    renderFeatureList(alwaysOnList, chosen.alwaysOn);
-    renderFeatureList(toggleableList, chosen.toggleable);
-    buildDetails.hidden = false;
-  } else {
-    buildDetails.hidden = true;
-  }
-  version.setAttribute("aria-invalid", String(invalid));
-  build.disabled = !input || invalid || activeWorker !== null;
-  if (!downloadUrl && !activeWorker) {
-    if (badFormat) status("Enter a version like 1.15.", "error");
-    else if (sameVersion) status("Choose a different output version for the patched update.", "error");
-    else if (!input) status("Choose an original firmware file.");
-    else status(isStock ? "Ready to repack stock firmware." : `Ready to build ${chosen.title}.`);
-  }
+function preparePatch() {
+  const untested = stock.features.filter((feature) => feature.emulatorOnly && inBuild(feature, chosen));
+  get("patch-intro").textContent = `The page adds the ${chosen.title.toLowerCase()} mods to your firmware, then checks the result.`;
+  const dangers = stock.features.filter((feature) => feature.danger && inBuild(feature, chosen));
+  get("risk").textContent = dangers.map((feature) => `${feature.name}: ${feature.danger}. `).join("") + (untested.length
+    ? `${untested.length} features in this build have only run in the emulator, never on a real deck: ${untested.map((feature) => feature.name).join(", ")}. `
+    : "") + "Custom firmware can cause playback problems or leave a deck unable to start. Install it at your own risk.";
+  get("progress").hidden = true;
+  setStatus("");
+}
+
+for (const step of steps) {
+  step.querySelector(".change")?.addEventListener("click", () => {
+    if (busy) return;
+    resetDownload();
+    show(Number(step.dataset.step));
+  });
+}
+builds.addEventListener("change", () => {
+  const id = builds.querySelector("input:checked").value;
+  chosen = stock.builds.find((option) => option.id === id);
+});
+get("to-file").addEventListener("click", () => show(input ? STEP_PATCH : STEP_FILE));
+get("to-patch").addEventListener("click", () => show(STEP_PATCH));
+
+// ---- Step 2: the original firmware
+
+// Says what a file that isn't the original update is, as far as its bytes tell.
+function explainMismatch(bytes) {
+  const wanted = `You need Pioneer's original CDJ-350 v${stock.stockVersion} file, C350MAIN.UPD.`;
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) return "This is the ZIP file. Unzip it first, then add the C350MAIN.UPD inside.";
+  const text = (start, length) => String.fromCharCode(...bytes.subarray(start, start + length)).replace(/\0.*$/s, "");
+  const found = text(LABEL_OFFSET + 0x10, 4);
+  if (!text(LABEL_OFFSET, 16).includes("CDJ-350") || !/^\d\.\d\d$/.test(found)) return `This isn't a CDJ-350 update. ${wanted}`;
+  if (found.startsWith("0") || found >= stock.stockVersion) return `This file has already been patched or changed. ${wanted}`;
+  return `This file is v${found}. ${wanted}`;
 }
 
 async function chooseFile(file) {
-  if (!file) return;
+  if (!file || busy) return;
   const attempt = ++fileAttempt;
-  const title = get("file-title");
-  const detail = get("file-detail");
   const error = get("file-error");
+  input = null;
+  resetDownload();
   error.hidden = true;
   dropzone.dataset.ready = "false";
-  input = null;
-  checking = true;
-  resetDownload();
-  title.textContent = file.name;
-  detail.textContent = "Checking the firmware fingerprint…";
-  renderControls();
-
+  get("to-patch").hidden = true;
+  get("file-title").textContent = file.name;
+  get("file-detail").textContent = "Checking the file…";
   try {
-    if (!file.size || file.size > 0x400000) {
-      throw new Error(`This file is the wrong size. Choose the original ${stock.model} v${stock.stockVersion} ${stock.filename}.`);
-    }
-    const bytes = await file.arrayBuffer();
-    await verifyStock(bytes);
+    if (file.size > 0x4000000) throw new Error("This file is too big to be a CDJ-350 update.");
+    const buffer = await file.arrayBuffer();
+    const hash = await crypto.subtle.digest("SHA-256", buffer);
+    const fingerprint = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
     if (attempt !== fileAttempt) return;
-    input = bytes;
+    if (fingerprint !== stock.stockHash) throw new Error(explainMismatch(new Uint8Array(buffer)));
+    input = buffer;
     dropzone.dataset.ready = "true";
-    detail.textContent = `Verified v${stock.stockVersion} · ${(file.size / 1048576).toFixed(2)} MiB`;
-    pick.textContent = "Change file";
+    get("file-detail").textContent = `Original v${stock.stockVersion} firmware, verified`;
+    pick.textContent = "Choose another file";
+    show(STEP_PATCH);
   } catch (failure) {
     if (attempt !== fileAttempt) return;
-    title.textContent = "Drop your update file here";
-    detail.textContent = `Original v${stock.stockVersion} update · .UPD`;
+    get("file-title").textContent = "Drop C350MAIN.UPD here";
+    get("file-detail").textContent = "or choose it from your computer";
     pick.textContent = "Choose file";
     error.textContent = failure.message;
     error.hidden = false;
-  } finally {
-    if (attempt === fileAttempt) {
-      checking = false;
-      renderControls();
-    }
   }
 }
 
@@ -160,70 +190,114 @@ picker.addEventListener("change", () => {
   chooseFile(picker.files[0]);
   picker.value = "";
 });
-dropzone.addEventListener("dragover", (event) => {
-  if (!event.dataTransfer.types.includes("Files")) return;
-  event.preventDefault();
-  event.dataTransfer.dropEffect = "copy";
-  dropzone.classList.add("dragging");
-});
+// A file dropped beside the box must not replace the page.
+for (const type of ["dragover", "drop"]) window.addEventListener(type, (event) => event.preventDefault());
+dropzone.addEventListener("dragover", () => dropzone.classList.add("dragging"));
 dropzone.addEventListener("dragleave", (event) => {
   if (!dropzone.contains(event.relatedTarget)) dropzone.classList.remove("dragging");
 });
 dropzone.addEventListener("drop", (event) => {
-  event.preventDefault();
   dropzone.classList.remove("dragging");
   chooseFile(event.dataTransfer.files[0]);
 });
-function optionsChanged() {
-  resetDownload();
-  renderControls();
+
+// ---- Step 3: patch
+
+function setStatus(message, tone = "") {
+  get("status").textContent = message;
+  get("status").dataset.tone = tone;
 }
 
-version.addEventListener("input", optionsChanged);
-buildOptions.addEventListener("change", optionsChanged);
-
-function offerDownload(output, label, patched) {
-  downloadUrl = URL.createObjectURL(new Blob([output], { type: "application/octet-stream" }));
-  download.href = downloadUrl;
-  build.hidden = true;
-  download.hidden = false;
-  status(patched ? `Patched firmware v${label} is ready.` : `Firmware v${label} repacked and verified.`, "success");
-  download.focus();
-  void updatePatchCount("POST");
+function setBusy(value) {
+  busy = value;
+  build.disabled = value;
+  build.textContent = value ? "Patching…" : "Patch firmware";
+  for (const change of document.querySelectorAll(".change")) change.disabled = value;
 }
 
 build.addEventListener("click", () => {
-  const label = version.value;
-  const buildId = selectedBuildId();
-  if (build.disabled || !input) return;
-  if (buildId === "stock") {
-    offerDownload(repackStock(input, label), label, false);
-    return;
+  if (!input || busy) return;
+  const bars = [...get("progress").children];
+  let phase = -1;
+  let worker;
+
+  function advance() {
+    phase += 1;
+    bars.forEach((bar, index) => { bar.className = index < phase ? "on" : index === phase ? "now" : ""; });
   }
-
-  const worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
-  activeWorker = worker;
-  renderControls();
-  status("Loading the patching engine…");
-
-  function finish(error, output) {
-    if (activeWorker !== worker) return;
+  function fail(message) {
+    worker?.terminate();
+    setBusy(false);
+    get("progress").hidden = true;
+    setStatus(message, "error");
+  }
+  function finish(output) {
     worker.terminate();
-    activeWorker = null;
-    renderControls();
-    if (error) status(error, "error");
-    else offerDownload(output, label, true);
+    setBusy(false);
+    downloadUrl = URL.createObjectURL(new Blob([output], { type: "application/octet-stream" }));
+    download.href = downloadUrl;
+    get("ready").textContent = `Your ${chosen.title.toLowerCase()} ${chosen.version} is ready.`;
+    get("version-check").textContent = chosen.versionLine;
+    show(STEP_INSTALL);
+    void updatePatchCount("POST");
   }
 
-  worker.addEventListener("message", ({ data }) => {
-    if (activeWorker !== worker) return;
-    if (data.type === "progress") status(data.message);
-    if (data.type === "done") finish(null, data.output);
-    if (data.type === "error") finish(data.message);
-  });
-  worker.addEventListener("error", () => finish("The patching engine could not load. Try again."));
-  worker.postMessage({ input, buildId, version: label });
+  setBusy(true);
+  get("progress").hidden = false;
+  bars.forEach((bar) => { bar.className = ""; });
+  setStatus("Starting…");
+  try {
+    worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
+    worker.addEventListener("message", ({ data }) => {
+      if (data.type === "progress") {
+        advance();
+        setStatus(data.message);
+      } else if (data.type === "done") {
+        finish(data.output);
+      } else if (data.type === "error") {
+        fail(data.message);
+      }
+    });
+    worker.addEventListener("error", () => fail("Could not start the patching engine. Reload the page and try again."));
+    const copy = input.slice(0);
+    worker.postMessage({ input: copy, build: chosen.id }, [copy]);
+  } catch {
+    fail("Could not start the patching engine. Reload the page and try again.");
+  }
 });
 
-renderControls();
+// ---- Total of patched firmwares, both patchers combined
+
+// The CDJ-850 patcher's counter: only read here, never raised.
+const OTHER_COUNTER_URL = "https://cdj850-patch-counter.cdj850-patcher.workers.dev/patches";
+
+async function fetchCount(url, method) {
+  const response = await fetch(url, {
+    method,
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    keepalive: method === "POST",
+  });
+  const { count } = response.ok ? await response.json() : {};
+  if (!Number.isSafeInteger(count)) throw new Error("No count");
+  return count;
+}
+
+async function updatePatchCount(method) {
+  if (!stock.counterUrl) return;
+  try {
+    // Without both numbers there is no combined total to show.
+    const counts = await Promise.all([fetchCount(stock.counterUrl, method), fetchCount(OTHER_COUNTER_URL, "GET")]);
+    const total = counts[0] + counts[1];
+    if (total <= displayedPatchCount) return;
+    displayedPatchCount = total;
+    get("patch-total").textContent = total.toLocaleString("en");
+    get("patch-unit").textContent = "combined CDJ-350 and CDJ-850 firmwares patched";
+    get("patch-count").hidden = false;
+  } catch {
+    // The counter is independent of the firmware download.
+  }
+}
+
+show(STEP_CHOOSE, false);
 void updatePatchCount("GET");

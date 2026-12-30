@@ -15,7 +15,6 @@ VENDOR = ROOT / "vendor"
 DIST = ROOT / "dist"
 
 sys.path[:0] = [str(VENDOR / subdir) for subdir in ("", "mods", "scripts/firmware")]
-from c850_repack import VERSION_OFF  # noqa: E402
 from launcher.model import load  # noqa: E402
 import patcher  # noqa: E402
 import payloadbuild  # noqa: E402
@@ -27,7 +26,6 @@ def package_engine(bundle):
     groups = sorted({
         tuple(sorted(set(spec["mods"]) & payload_mods))
         for spec in patcher.BUILDS.values()
-        if spec["mods"]
     })
     mod_dirs = patcher.MODS.keys() | {"loader", "payload", "players"}
     with ZipFile(bundle, "w", compression=ZIP_DEFLATED) as archive:
@@ -54,23 +52,14 @@ def main():
     web = ROOT / "web"
     model = load(MODEL)
     config = {
-        "model": model.title,
-        "filename": model.upd[0],
         "stockVersion": model.fw_version,
         "stockHash": model.upd_sha256[0],
-        "versionOffset": VERSION_OFF,
         "counterUrl": os.environ.get("PATCH_COUNTER_URL", "").strip(),
         "builds": [
-            {
-                "id": build_id,
-                "title": spec["title"],
-                "badge": spec["badge"],
-                "description": spec["description"],
-                "alwaysOn": spec["alwaysOn"],
-                "toggleable": spec["toggleable"],
-            }
+            {"id": build_id, **{key: spec[key] for key in ("title", "version", "versionLine", "badge", "description")}}
             for build_id, spec in patcher.BUILDS.items()
         ],
+        "features": patcher.site_features(),
     }
     stock_module = f"export default {json.dumps(config)};\n".encode("utf-8")
     assets = sorted(path for path in web.iterdir() if path.name != "index.html")

@@ -3,113 +3,227 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Build custom Pioneer CDJ-350 v1.14 firmware in your browser: Standard (proven) build or Experimental build with exFAT, 96/88.2 kHz WAV/AIFF, version display, and decode optimizations.">
-  <meta name="theme-color" content="#171819">
-  <title>CDJ-350 Firmware Patcher</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23171819'/%3E%3Cpath d='M7 16h18M16 7v18' fill='none' stroke='%23ffb455' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23ffb455'/%3E%3C/svg%3E">
+  <meta name="description" content="Add FLAC, quantized loops, BPM and key sorting and more to a Pioneer CDJ-350. Patch the original firmware in your browser, step by step.">
+  <meta name="theme-color" content="#0b0c0e">
+  <title>CDJ-350 firmware patcher</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0c0e'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23c9ccd2' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%235cb8ff'/%3E%3C/svg%3E">
+  <link rel="preload" href="__ASSET_PATH__/archivo.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="__ASSET_PATH__/style.css">
   <script type="module" src="__ASSET_PATH__/app.mjs"></script>
 </head>
 <body>
-  <div class="shell">
-    <header class="masthead">
-      <span class="brand"><span class="mark" aria-hidden="true"></span> CDJ-350 Mods</span>
-      <a href="https://github.com/FruityLemonade/cdj-350-mods">Source on GitHub</a>
-    </header>
+  <header class="hero band">
+    <nav class="wrap" aria-label="Page">
+      <strong>CDJ-350 mods</strong>
+      <span class="links">
+        <a href="#features">Features</a>
+        <a href="#stock">Back to stock</a>
+        <a href="#usbdjlink">USBdjLink</a>
+        <a href="https://github.com/FruityLemonade/cdj-350-mods">GitHub</a>
+      </span>
+    </nav>
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <h1>New tricks for your CDJ-350</h1>
+        <p>Quantized loops, FLAC, exact BPM and key, and track lists sorted by either, on the deck you already own. Pick a build, add Pioneer's firmware file, and this page makes the update for you.</p>
+        <a class="button go" href="#patcher">Start patching</a>
+        <p class="counter" id="patch-count" hidden><strong id="patch-total"></strong> <span id="patch-unit"></span></p>
+        <p class="now-playing">On the display: Rick Astley, “Never Gonna Give You Up”. The waveform is still in development and isn't in these builds yet.</p>
+      </div>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/deck.webp">
+        <img class="hero-deck" src="__ASSET_PATH__/deck-playing.webp" width="960" height="1259" alt="CDJ-350 seen from above, playing Never Gonna Give You Up with a waveform under the title">
+      </picture>
+    </div>
+  </header>
 
-    <main>
-      <div class="intro">
+  <main>
+    <section class="band patcher" id="patcher" aria-labelledby="patcher-title">
+      <div class="wrap narrow">
+        <h2 id="patcher-title">Make your update</h2>
+        <p class="lead">Four steps. Your firmware file stays in this browser; nothing is uploaded.</p>
+        <noscript><p class="note bad">The patcher needs JavaScript.</p></noscript>
+
+        <ol class="steps" id="steps">
+          <li class="step" data-step="1" data-state="active">
+            <div class="step-head">
+              <span class="num" aria-hidden="true">1</span>
+              <h3 tabindex="-1">Choose a build</h3>
+              <span class="done" id="summary-1"></span>
+              <button type="button" class="change" hidden>Change<span class="sr"> build</span></button>
+            </div>
+            <div class="step-body">
+              <fieldset id="builds">
+                <legend class="sr">Firmware build</legend>
+              </fieldset>
+              <p class="hint"><a href="#features">Compare every feature</a> and how to use it.</p>
+              <button type="button" class="button go" id="to-file">Continue</button>
+            </div>
+          </li>
+
+          <li class="step" data-step="2" data-state="todo">
+            <div class="step-head">
+              <span class="num" aria-hidden="true">2</span>
+              <h3 tabindex="-1">Add the original firmware</h3>
+              <span class="done" id="summary-2"></span>
+              <button type="button" class="change" hidden>Change<span class="sr"> firmware file</span></button>
+            </div>
+            <div class="step-body" hidden>
+              <p>You need Pioneer's own <strong>v1.14</strong> update for the CDJ-350. It's a free download on the company's support site.</p>
+              <ol class="plain">
+                <li>Download the v1.14 update.</li>
+                <li>Unzip it. Inside is a file called <code>C350MAIN.UPD</code>.</li>
+                <li>Add that file here.</li>
+              </ol>
+              <div class="dropzone" id="dropzone">
+                <div>
+                  <strong id="file-title">Drop C350MAIN.UPD here</strong>
+                  <span id="file-detail">or choose it from your computer</span>
+                </div>
+                <input type="file" id="firmware" accept=".upd,application/octet-stream" aria-label="Original firmware file" hidden>
+                <button type="button" class="button" id="pick">Choose file</button>
+              </div>
+              <p class="note bad" id="file-error" role="alert" hidden></p>
+              <p class="hint">Keep this file. It's also your way <a href="#stock">back to stock</a>.</p>
+              <button type="button" class="button go" id="to-patch" hidden>Continue</button>
+            </div>
+          </li>
+
+          <li class="step" data-step="3" data-state="todo">
+            <div class="step-head">
+              <span class="num" aria-hidden="true">3</span>
+              <h3 tabindex="-1">Patch it</h3>
+              <span class="done" id="summary-3"></span>
+            </div>
+            <div class="step-body" hidden>
+              <p id="patch-intro"></p>
+              <p class="note" id="risk"></p>
+              <button type="button" class="button go" id="build">Patch firmware</button>
+              <div class="progress" id="progress" hidden><i></i><i></i><i></i><i></i></div>
+              <p class="status" id="status" role="status"></p>
+            </div>
+          </li>
+
+          <li class="step" data-step="4" data-state="todo">
+            <div class="step-head">
+              <span class="num" aria-hidden="true">4</span>
+              <h3 tabindex="-1">Install it on the deck</h3>
+            </div>
+            <div class="step-body" hidden>
+              <p class="note good" id="ready"></p>
+              <a class="button go" id="download" download="C350MAIN.UPD">Download C350MAIN.UPD</a>
+              <ol class="install">
+                <li><strong>Copy the file to a USB stick.</strong> The stick must be FAT32. Put <code>C350MAIN.UPD</code> at the top level, not in a folder. If your browser saved it as <code>C350MAIN (1).UPD</code>, rename it to <code>C350MAIN.UPD</code>.</li>
+                <li><strong>Turn the deck on while holding USB and RELOOP/EXIT.</strong> Start with the deck off and the stick out. Keep holding until the display shows DOWNLOAD.
+                  <span class="deck-top">
+                    <img src="__ASSET_PATH__/deck-top.webp" width="1200" height="727" loading="lazy" alt="Top of the deck: USB is the middle SOURCE SELECT key below the display, RELOOP/EXIT is right of the two loop buttons, and the USB port is in the top left corner">
+                    <b class="ring key" style="left:43.2%;top:61%"></b>
+                    <b class="ring knob" style="left:49.8%;top:85%"></b>
+                    <b class="tag" style="left:43.2%;top:48%">Hold USB</b>
+                    <b class="tag" style="left:52%;top:94.6%">and RELOOP/EXIT</b>
+                  </span>
+                </li>
+                <li><strong>Insert the stick.</strong> Leave the power and the stick alone while it updates.</li>
+                <li><strong>Wait for COMPLETE.</strong> Then turn the deck off and on again.</li>
+                <li><strong>Check it.</strong> Hold DISPLAY/UTILITY for a second and turn the rotary selector to the version. It should read <code id="version-check"></code>.</li>
+              </ol>
+              <p class="hint">The mods' own settings are in the same UTILITY menu, after the version.</p>
+              <div class="follow">
+                <p><strong>Enjoying the mods?</strong> Follow me on Instagram for new builds and what's coming next.</p>
+                <a class="button" href="https://www.instagram.com/dj_sittenlos/" target="_blank" rel="noopener">Follow @dj_sittenlos</a>
+              </div>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="band features" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">What's in each build</h2>
+        <p class="lead">Some mods have settings in the UTILITY menu. Hold DISPLAY/UTILITY for a second, turn past the version to the item and press the rotary selector to change it.</p>
+        <div id="feature-groups"></div>
+        <figure>
+          <img src="__ASSET_PATH__/display.webp" width="1280" height="480" loading="lazy" alt="CDJ-350 display playing Never Gonna Give You Up, with 113.60 and the key 4B in the line below the title">
+          <figcaption>Exact BPM and key under the track title, in the <a href="https://github.com/FruityLemonade/cdj-850-emulator">emulator</a>.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="band stock" id="stock" aria-labelledby="stock-title">
+      <div class="wrap split">
         <div>
-          <h1>Firmware Patcher</h1>
-          <p>Choose between the proven Standard build and the Experimental build, or repack the stock CDJ-350 v1.14 update with a different version label.</p>
+          <h2 id="stock-title">Going back to stock</h2>
+          <p class="lead">Pioneer's original v1.14 file installs straight over a patched deck. There's nothing to patch or change first.</p>
         </div>
-        <div class="compatibility">
-          <span class="label">Supported firmware</span>
-          <strong>CDJ-350 <span>v1.14</span></strong>
-          <small>Original <code>C350MAIN.UPD</code></small>
+        <ol class="plain">
+          <li>Copy the original <code>C350MAIN.UPD</code> to the top level of a FAT32 stick.</li>
+          <li>Turn the deck on while holding <strong>USB</strong> and <strong>RELOOP/EXIT</strong> until DOWNLOAD shows, then insert the stick.</li>
+          <li>Wait for <strong>COMPLETE</strong>, then turn the deck off and on. The version in UTILITY reads 1.14 again.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="band link" id="usbdjlink" aria-labelledby="link-title">
+      <div class="wrap split">
+        <div>
+          <h2 id="link-title">Play from your computer with USBdjLink</h2>
+          <p class="lead">The Experimental build can play a rekordbox export straight from a Mac, Linux or Windows computer, as if its stick were in the deck. On the CDJ-350 this has only run in the emulator so far.</p>
+          <p class="hint">Linking two decks with Tempo Sync, Beat Sync and a phase meter is only on the <a href="https://fruitylemonade.github.io/cdj-850-mods/">CDJ-850</a>.</p>
+        </div>
+        <ol class="plain">
+          <li>Install the Experimental build, and set up the free <a href="https://github.com/FruityLemonade/USBdjLink#quick-start">USBdjLink bridge</a> on the computer.</li>
+          <li>Run <code>cdj850-bridge link-usb</code> and plug in a rekordbox stick, or name an export folder.</li>
+          <li>Connect the deck's rear USB-B port to the computer and press <strong>USB</strong> and <strong>PC</strong> together.</li>
+          <li>Pick a drive with the rotary selector.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="band help" id="help" aria-labelledby="help-title">
+      <div class="wrap narrow">
+        <h2 id="help-title">Good to know</h2>
+        <details>
+          <summary>What can go wrong?</summary>
+          <p>Custom firmware can cause playback problems or leave the deck unable to start. Don't cut the power or pull the stick during an update, keep the original file, and try a new build at home before you play out with it.</p>
+        </details>
+        <details>
+          <summary>How do I update a deck that's already patched?</summary>
+          <p>Make a new file here and install it the same way. You don't need to go back to stock first.</p>
+        </details>
+        <details>
+          <summary>The deck said COMPLETE but nothing changed</summary>
+          <p>The deck skips an update with the version number it's already running, and still says COMPLETE. Look at the version in the UTILITY menu: if it shows the number of the build you picked, that build is already on the deck. To install the same number again, go <a href="#stock">back to stock</a> first.</p>
+        </details>
+        <details>
+          <summary>Does the page send anything?</summary>
+          <p>Your firmware is checked and patched in the browser. When a patch finishes, the page adds one to the public total. That request carries no firmware data and no cookies.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="band feedback" id="feedback" aria-labelledby="feedback-title">
+      <div class="wrap split">
+        <h2 id="feedback-title">Help make it better</h2>
+        <div>
+          <p>Found a bug, missing a feature, or tried a mod that has only run in the emulator? Tell us on GitHub, even if it's just "works on my deck". You need a free GitHub account.</p>
+          <p class="actions">
+            <a class="button go" href="https://github.com/FruityLemonade/cdj-350-mods/issues/new?body=%2A%2AWhat%20happened%2A%2A%0A%0A%0A%2A%2AWhat%20I%20expected%2A%2A%0A%0A%0A%2A%2ASteps%20to%20make%20it%20happen%20again%2A%2A%0A%0A%0A%2A%2AVersion%2A%2A%20%28in%20the%20UTILITY%20menu%29%0A%0A%0A%2A%2AFile%20type%20and%20USB%20stick%2A%2A%0A%0A" target="_blank" rel="noopener">Report a problem</a>
+            <a class="button" href="https://github.com/FruityLemonade/cdj-350-mods/issues/new?title=Feature%20request%3A%20&amp;body=%2A%2AWhat%20I%27d%20like%20the%20deck%20to%20do%2A%2A%0A%0A%0A%2A%2AWhen%20I%27d%20use%20it%2A%2A%0A%0A" target="_blank" rel="noopener">Request a feature</a>
+          </p>
+          <p class="hint"><a href="https://github.com/FruityLemonade/cdj-350-mods/issues">See what's already reported</a></p>
         </div>
       </div>
+    </section>
+  </main>
 
-      <div class="workspace">
-        <div class="inputs">
-          <section class="panel" aria-labelledby="file-heading">
-            <div class="panel-heading">
-              <span class="step" aria-hidden="true">01</span>
-              <h2 id="file-heading">Original firmware</h2>
-            </div>
-            <div class="dropzone" id="dropzone">
-              <div class="file-icon" aria-hidden="true"></div>
-              <div class="drop-copy">
-                <strong id="file-title">Drop your update file here</strong>
-                <span id="file-detail">Original v1.14 update · .UPD</span>
-              </div>
-              <input type="file" id="firmware" accept=".upd,application/octet-stream" aria-label="Choose original firmware" hidden>
-              <button type="button" class="button secondary" id="pick">Choose file</button>
-            </div>
-            <p class="file-error" id="file-error" role="alert" hidden></p>
-            <p class="privacy">Your firmware stays in this browser. <a href="https://support.pioneerdj.com/hc/en-us/sections/23663613177881">Get the official update</a>.</p>
-          </section>
-
-          <section class="panel" id="builds-panel" aria-labelledby="builds-heading">
-            <div class="panel-heading">
-              <span class="step" aria-hidden="true">02</span>
-              <h2 id="builds-heading">Build</h2>
-            </div>
-            <fieldset id="builds">
-              <legend class="sr-only">Choose firmware build</legend>
-              <div class="build-list" id="build-options"></div>
-            </fieldset>
-            <template id="build-template">
-              <label class="build-card">
-                <input type="radio" name="build">
-                <span class="build-copy">
-                  <span class="build-title"><strong></strong><span class="badge"></span></span>
-                  <span class="build-desc"></span>
-                </span>
-              </label>
-            </template>
-            <div class="build-details" id="build-details" hidden>
-              <div class="feature-columns">
-                <div>
-                  <span class="label">Always on</span>
-                  <ul id="always-on-list"></ul>
-                </div>
-                <div>
-                  <span class="label">Switched in UTILITY</span>
-                  <ul id="toggleable-list"></ul>
-                </div>
-              </div>
-            </div>
-          </section>
-        </div>
-
-        <section class="panel output" aria-labelledby="output-heading">
-          <div class="panel-heading">
-            <span class="step" aria-hidden="true">03</span>
-            <h2 id="output-heading">Build &amp; download</h2>
-          </div>
-          <dl>
-            <div><dt>Input</dt><dd id="input-summary">Awaiting file</dd></div>
-            <div><dt>Build</dt><dd id="build-summary">Standard build</dd></div>
-          </dl>
-          <label for="version" class="version-label">Output version</label>
-          <input type="text" id="version" value="1.15" autocomplete="off" spellcheck="false" aria-describedby="version-help">
-          <p class="version-help" id="version-help">Use one digit, a dot and two digits. Choose a version different from <code>1.14</code> for a modded build.</p>
-          <div class="warning">
-            <strong>Installing firmware</strong>
-            <p>Keep the original update. Follow the <a href="https://downloads.support.alphatheta.com/firmwares/dj-players/CDJ-350/CDJ-350_update_guide_en.pdf">official CDJ-350 update guide</a>. The Standard build is hardware-tested; Experimental builds have passed static validation and still need hardware testing.</p>
-          </div>
-          <button class="button primary" type="button" id="build" disabled>Patch firmware</button>
-          <a class="button primary" id="download" download="C350MAIN.UPD" hidden>Download C350MAIN.UPD</a>
-          <p class="status" id="status" role="status">Choose an original firmware file.</p>
-        </section>
-      </div>
-    </main>
-
-    <footer>
-      <p>Unofficial tool for Pioneer CDJ-350 owners.</p>
-      <p id="patch-count" hidden></p>
-    </footer>
-  </div>
+  <footer class="band">
+    <div class="wrap">
+      <p>An unofficial tool for CDJ-350 owners, not made or supported by Pioneer DJ or AlphaTheta.</p>
+      <p><a href="https://fruitylemonade.github.io/cdj-850-mods/">CDJ-850 patcher</a></p>
+      <p><a href="https://www.instagram.com/dj_sittenlos/" target="_blank" rel="noopener">Instagram: @dj_sittenlos</a></p>
+      <p><a href="https://github.com/FruityLemonade/cdj-350-mods">GitHub</a></p>
+    </div>
+  </footer>
 </body>
 </html>
