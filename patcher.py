@@ -33,6 +33,7 @@ EXPERIMENTAL = (
     "tempo_wide",
     "loop_resize",
     "beat_jump",
+    "waveform",
 )
 
 # What the site shows about each mod, biggest upgrade over stock first, in the
@@ -57,6 +58,14 @@ FEATURES = (
         "mods": ("flac",),
         "what": "Plays stereo FLAC, 16 or 24 bit, at 44.1 or 48 kHz.",
         "use": "Load it like any other track.",
+    },
+    {
+        "group": "The big upgrades",
+        "name": "Scrolling waveform",
+        "mods": ("waveform",),
+        "what": "Shows a scrolling dot-bar waveform under the track title with three zoom levels.",
+        "use": "Turn the rotary selector past the phase meter to zoom between close, mid and medium views.",
+        "emulatorOnly": True,
     },
     {
         "group": "The big upgrades",
@@ -94,9 +103,9 @@ FEATURES = (
         "group": "Better every day",
         "name": "exFAT sticks",
         "mods": ("exfat",),
-        "what": "Browses, plays from and saves to exFAT sticks. Firmware updates still need FAT32.",
+        "what": "Browses, plays from and saves to exFAT sticks (including clusters over 64 KB). Includes the cache-coherency freeze fix tested on a CDJ-850. Firmware updates still need FAT32.",
         "use": "Insert the stick.",
-        "danger": "Can freeze the deck. Don't use exFAT sticks until this is fixed",
+        "emulatorOnly": True,
     },
     {
         "group": "Better every day",
@@ -162,20 +171,20 @@ FEATURES = (
 BUILDS = {
     "standard": {
         "title": "Standard build",
-        "version": "1.20",
-        "versionLine": "Ver 1.20",
+        "version": "1.22",
+        "versionLine": "Ver 1.22",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-350.",
         "mods": PROVEN,
     },
     "experimental": {
         "title": "Experimental build",
-        "version": "1.21",
-        "versionLine": "V1.21 (1.14)",
+        "version": "1.23",
+        "versionLine": "V1.23 (1.14)",
         "badge": "Emulator tested only",
         "description": (
             "For trying what's next. Everything in the Standard build plus newer mods that haven't run "
-            "on a real CDJ-350 yet. exFAT sticks can freeze the deck."
+            "on a real CDJ-350 yet, including the scrolling waveform and exFAT with the freeze fix."
         ),
         "mods": PROVEN + EXPERIMENTAL,
     },

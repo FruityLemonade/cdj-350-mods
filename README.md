@@ -18,7 +18,7 @@ CDJ-350 during USB playback in the [emulator](https://github.com/FruityLemonade/
 3. Add the original file. The patcher checks the official SHA-256 and works on your copy in the browser.
 4. Patch it, download the new `C350MAIN.UPD` and install it. The page shows how.
 
-The update carries the number of its build, now `1.20` for Standard and `1.21` for Experimental. The deck skips an update with the number it already runs.
+The update carries the number of its build, now `1.22` for Standard and `1.23` for Experimental (see [CHANGELOG.md](CHANGELOG.md)). The deck skips an update with the number it already runs.
 
 Keep the original update and use the [official CDJ-350 update guide](https://downloads.support.alphatheta.com/firmwares/dj-players/CDJ-350/CDJ-350_update_guide_en.pdf) for the deck's update procedure.
 
@@ -26,19 +26,20 @@ Keep the original update and use the [official CDJ-350 update guide](https://dow
 
 ### Standard build (hardware tested)
 
-All of these have been tested on a real CDJ-350:
+All of these have been tested on a real CDJ-350 (note: 1.22 routes `info_order`'s rotary through the shared `c350_info` helper and updates the shared FLAC source code, which has been build- and unit-tested):
 
-- **USB FLAC playback**: stereo 16- or 24-bit FLAC at 44.1 or 48 kHz.
+- **USB FLAC playback**: stereo 16- or 24-bit FLAC at 44.1 or 48 kHz (88.2 and 96 kHz FLAC remain disabled on CDJ-350).
 - **Quantized loops**: snap loop points (and CUE while paused) to the rekordbox grid and wrap on audio blocks to prevent drift (including grids whose tempo changes inside the loop). In `UTILITY`, use `QUANTIZE` to switch the mod on or off and `Q SIZE` to select 1, 1/2 or 1/4 beat. The settings are saved.
 - **INFO track details**: the INFO rotary shows `Title - Artist`, the actual BPM with two decimals and the Camelot key (such as `128.23 8A`), and `RATING ****` for rekordbox USB tracks.
 - **Played markers and track sort**: tracks played for over 20 seconds get a `*` in the USB browser, and `TRACK` lists by BPM or key (`UTILITY` > `SORT`: DEFAULT / BPM / KEY, saved).
 - **BPM up to 999**: beat grids above 180 BPM keep their real tempo instead of `180.0`, and the `BPM LOCK` master BPM goes up to 999.
 
-### Experimental build (not yet hardware tested)
+### Experimental build (emulator tested only)
 
-Includes everything in **Standard build** plus:
+Includes everything in **Standard build** plus mods that have not yet been tested on a real CDJ-350:
 
-- **exFAT USB sticks (don't use yet)**: the same code froze a CDJ-850 when a stick was inserted, and the fix isn't in this build yet. Mount, browse, rekordbox database, playback, and saving settings on exFAT drives (service-mode firmware updates still require FAT32).
+- **Scrolling waveform**: a 65×7 dot-bar waveform scrolls across row 2 under the track title. Turn the INFO rotary clockwise past the phase meter to cycle **close** (2.6 s) → **mid** (5.2 s) → **medium** (10.4 s) and back.
+- **exFAT USB sticks**: mount, browse, rekordbox database, playback, and saving settings on exFAT drives, including sticks with clusters over 64 KB (service-mode firmware updates still require FAT32). Includes the operand-cache freeze fix verified on a real CDJ-850; neither the fix nor >64 KB clusters have been tested on a real CDJ-350 yet.
 - **[USBdjLink](https://github.com/FruityLemonade/USBdjLink) (core)**: hold `USB` + `PC` to mount a computer's rekordbox export over the rear USB-B port with a 2-row FL drive list (core link only; no dot-matrix phase meter or `BEAT SELECT` sync combos).
 - **WIDE tempo on USB**: `TEMPO` cycles `±6%` → `±10%` → `±16%` → `WIDE` (`±100%`) on USB tracks using the CD step table and overflow-safe pitch multiplier.
 - **Loop resize**: while a USB loop plays, `LOOP DIVIDE -` / `+` halves or doubles the active loop (rekordbox grid aware, `1/16` beat up to `32` beats, or frame halving/doubling off grid) without resetting to Loop-In when the playhead is before the new out. The new length, such as `LOOP 8`, takes the place of the title for 1.5 seconds.

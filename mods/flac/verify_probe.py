@@ -52,7 +52,7 @@ def verify_cdj350_export(directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", choices=("cdj850", "cdj350"), default="cdj350")
+    parser.add_argument("--model", choices=("cdj850", "cdj350"), default="cdj850")
     parser.add_argument("wav", type=Path)
     parser.add_argument("folder", type=Path)
     parser.add_argument("export", type=Path)
@@ -87,7 +87,7 @@ def main():
         # with the stock WAV path's ring. That ring is not one clean pass of the
         # track (stale and re-read sectors), so cut its audio into 64 KB chunks:
         # nearly the whole track's worth must be in the FLAC ring as well.
-        assert args.wav_run, "a 48 kHz or 24-bit fixture needs --wav-run"
+        assert args.wav_run, "a fixture other than 16-bit 44.1 kHz needs --wav-run"
         wav_log = (args.wav_run / "panel.log").read_text()
         assert "Baseline.wav" in wav_log and "Not Loaded" not in wav_log.split("input press disc", 1)[0]
         stock = (args.wav_run / "pcm-ring.bin").read_bytes()

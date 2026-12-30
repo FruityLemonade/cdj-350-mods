@@ -1,0 +1,33 @@
+# Changelog
+
+Each release publishes two CDJ-350 firmware builds from the browser patcher:
+- **Standard** — mods tested on a real CDJ-350 (for playing out).
+- **Experimental** — everything in Standard plus newer ports that have only been tested in the emulator (or, where noted, fixed on a real CDJ-850).
+
+## Standard 1.22 / Experimental 1.23 — 2026-12-30
+
+### Repository & build
+- CDJ-350 mods now live directly in `cdj-350-mods` (`mods/`) instead of being synced from `cdj-850-mods` (#13). `vendor/` keeps only the emulator's shared tools.
+- Added automated Python tests (`tests.yml`) alongside the self-contained GitHub Pages SH-2A build (`pages.yml`).
+
+### Experimental 1.23
+- **Scrolling waveform (`waveform`, emulator tested only)**: adds a 65×7 dot-bar waveform in row 2 of the track view, under the title. Turn the INFO rotary clockwise past the phase meter to cycle **close** (2.6 s) → **mid** (5.2 s) → **medium** (10.4 s) and back. Draws from the 2400-sector PCM ring and shares the display pass through a service-mode-gated redirect (`0x0C05FCB4`).
+- **exFAT freeze fix & >64 KB clusters (`exfat`, emulator tested on CDJ-350; freeze fix tested on a real CDJ-850)**:
+  - Fixed the operand-cache coherency hang that froze decks when inserting an exFAT stick: `exfat_lock` is now tested and cleared strictly through the cache with interrupts masked instead of via an uncached `tas.b` alias sharing a cache line with `dir_raw`.
+  - Capped the fake FAT16 cluster size reported to the stock mount at 64 KB (`EXF_STOCK_SPC_MAX`), allowing exFAT drives with 128 KB or 256 KB clusters (common above 32 GB) to mount instead of showing `NO USB`.
+  - Added `tests/test_cdj350_exfat_cache.py` (runs the compiled payload behind an SH7263 write-back operand cache model when the toolchain and emulator are available).
+  - Removed the "don't use yet" freeze warning; exFAT remains marked emulator-tested only on CDJ-350.
+
+### Standard 1.22 & Experimental 1.23
+- **Shared INFO rotary helper (`info_order`)**: `info_order_scroll` now routes through `mods/payload/common/c350_info.c` (`c350_info_scroll`, pool `0x0C0C9048`) so `info_order`'s rating sub-page and `waveform`'s views share the rotary cleanly.
+- **Shared FLAC decoder updates (`flac`)**: ported the updated `decoder.c`, `decoder.h`, `firmware.c`, `flac_stock.h`, and fixtures from `cdj-850-mods`. **88.2 kHz and 96 kHz FLAC and WAV/AIFF read-ahead remain disabled on CDJ-350** (`FLAC_HIGH_RATES 0`, `FLAC_WAV_READ_AHEAD 0` in `mods/flac/cdj350/payload/include/flac_stock.h`), because CDJ-350 `hires` has not been hardware-tested and does not expose `hires_active()`. Supported CDJ-350 FLAC playback remains stereo 16- or 24-bit at 44.1 or 48 kHz.
+
+### Hardware vs. emulator status
+- **Hardware tested on CDJ-350**: `flac` (44.1 / 48 kHz), `quant_loops`, `info_order` (original rotary behavior before the `c350_info` refactor), `browse`, `bpm999`.
+- **Emulator tested only on CDJ-350**: `waveform`, `exfat` (freeze fix verified on a real CDJ-850; >64 KB clusters emulator only), `usbb_link`, `tempo_wide`, `loop_resize`, `beat_jump`, `hires`, `wav_swap_half`, `cached_decode_buf`, `pcm_zero_copy`, `version_display`.
+
+## Standard 1.20 / Experimental 1.21 — 2026-12-29
+
+- Redesigned the browser patcher in the CDJ-850 four-step style with the CDJ-350 blue accent and a combined CDJ-350 + CDJ-850 patch counter (#12).
+- Fixed Beat Jump and loop resize display messages (`BJUMP ±n`, `LOOP n`) so they draw into the row 1 cell buffer right before panel packing (`0x0C0654F4`, gated for service mode) instead of being wiped before reaching the panel (#12). Added `tests/test_cdj350_messages.py`.
+- Fixed build versions at `1.20` (Standard) and `1.21` (Experimental).
