@@ -583,11 +583,13 @@ def test_marks_go_by_the_key_you_would_hear():
     pk = payloadbuild.build(["browse", "info_order", "track_list", "usbb_link"], "cdj350")
     m = _key_mem(pk, WHEEL)
     _call(pk, m, "browse_mount_export", 3)
+    _call(pk, m, "browse_tick")
     _playing(m, 20)
     _request(pk, m, 0)
     _results(m, MIXED)
     _hook(pk, m, RESULTS)
     m.add(MASTER_TEMPO, b"\0\1")
+    m.add(0x0CD2DCC0, bytes(4))                            # the millisecond clock
     marked = lambda: {i for i, _, _ in MIXED if _title(pk, m, i, "T") == "=T"}
     assert marked() == set()                               # no link
 
