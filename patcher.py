@@ -37,6 +37,7 @@ EXPERIMENTAL = (
     "beat_jump",
     "loop_load_reset",
     "track_list",
+    "cue_points",
 )
 
 # What the site shows about each mod, biggest upgrade over stock first, in the
@@ -161,6 +162,15 @@ FEATURES = (
     },
     {
         "group": "Better every day",
+        "name": "Cue points on the knob",
+        "card": "Your rekordbox cue points on the rotary selector",
+        "mods": ("cue_points",),
+        "what": "Hold BPM LOCK, turn the rotary selector to one of up to 8 cues, push it to play from there, on the beat.",
+        "note": "Works on tracks analysed in rekordbox",
+        "emulatorOnly": True,
+    },
+    {
+        "group": "Better every day",
         "name": "BPM up to 999",
         "card": "Exact BPM and key under the title, BPM up to 999",
         "mods": ("bpm999",),
@@ -190,16 +200,16 @@ FEATURES = (
 BUILDS = {
     "standard": {
         "title": "Standard build",
-        "version": "1.33",
-        "versionLine": "Ver 1.33",
+        "version": "1.35",
+        "versionLine": "Ver 1.35",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-350.",
         "mods": PROVEN,
     },
     "experimental": {
         "title": "Experimental build",
-        "version": "1.34",
-        "versionLine": "V1.34 (1.14)",
+        "version": "1.36",
+        "versionLine": "V1.36 (1.14)",
         "badge": "Emulator tested only",
         "description": (
             "For trying what's next. Everything in the Standard build plus newer mods "
