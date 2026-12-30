@@ -893,6 +893,7 @@ static __attribute__((noinline)) void quant_loops_jumped(u32 from, u32 pos)
         return;
     }
     quant_loops_hand_late++;
+    qb_last = QB_CONT;               /* not an entry at the in */
     n = qb_num + qb_acc;             /* the next pass, as after a wrap */
     d = 40u * qb_den;
     qb_acc = n % d;
