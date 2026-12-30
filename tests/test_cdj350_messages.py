@@ -292,10 +292,16 @@ class Recorder:
         out[0] = out[0] or "#"
         return None if None in out else "".join(out).rstrip()
 
+    def count(self):
+        return self.deck.w(self.s("beat_jump_jumps")) + self.deck.w(self.s("loop_resize_count"))
+
     def sample(self):
         d = self.deck
-        count = d.w(self.s("beat_jump_jumps")) + d.w(self.s("loop_resize_count"))
-        row1, row2 = _panel_rows(d)
+        count, before = self.count(), None
+        while count != before:      # the deck runs on: count and rows from the same side of a jump
+            before = count
+            row1, row2 = _panel_rows(d)
+            count = self.count()
         self.log.append(dict(ms=d.w(TICK), page=d.b(PAGE), count=count,
                              util=d.b(LEVEL), title=self.text(row1), text=self.text(row2)))
         return self.log[-1]
