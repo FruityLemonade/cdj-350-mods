@@ -162,6 +162,15 @@ FEATURES = (
     },
     {
         "group": "Better every day",
+        "name": "Track filter",
+        "card": "Filter track lists by BPM and key",
+        "mods": ("track_list",),
+        "what": "Hold BPM LOCK and press BACK to see only the tracks that fit the loaded one in BPM, key or both.",
+        "note": "Works on tracks analysed in rekordbox",
+        "emulatorOnly": True,
+    },
+    {
+        "group": "Better every day",
         "name": "BPM up to 999",
         "card": "Exact BPM and key under the title, BPM up to 999",
         "mods": ("bpm999",),
@@ -199,16 +208,16 @@ FEATURES = (
 BUILDS = {
     "standard": {
         "title": "Standard build",
-        "version": "1.28",
-        "versionLine": "Ver 1.28",
+        "version": "1.31",
+        "versionLine": "Ver 1.31",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-350.",
         "mods": PROVEN,
     },
     "experimental": {
         "title": "Experimental build",
-        "version": "1.30",
-        "versionLine": "V1.30 (1.14)",
+        "version": "1.32",
+        "versionLine": "V1.32 (1.14)",
         "badge": "Emulator tested only",
         "description": (
             "For trying what's next. Everything in the Standard build plus newer mods "

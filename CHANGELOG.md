@@ -4,6 +4,16 @@ Each release publishes two CDJ-350 firmware builds from the browser patcher:
 - **Standard** — mods tested on a real CDJ-350 (for playing out).
 - **Experimental** — everything in Standard plus newer ports that have only been tested in the emulator (or, where noted, fixed on a real CDJ-850).
 
+## Standard 1.31 / Experimental 1.32 — not released
+
+Nothing new here has run on a real CDJ-350 yet, only in the emulator.
+
+### Experimental 1.32
+- **Track filter (`track_list`)**: hold `BPM LOCK` and press `BACK` to see only the tracks that fit the loaded one: in BPM, in key, in both, and off again. It works together with `SORT` and is off after you switch the deck on. Based on [irvingjrrr-debug's CDJ-350 mods](https://github.com/irvingjrrr-debug/cdjs-350-mod).
+
+### Standard 1.31
+- No change you can see. The number is new because `browse` contains the code above, switched off.
+
 ## Standard 1.28 / Experimental 1.30 — not released
 
 Nothing new here has run on a real CDJ-350 yet, only in the emulator. The number 1.29 was already used for a test build.

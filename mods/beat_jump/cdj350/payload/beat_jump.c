@@ -4,6 +4,7 @@
  *   BPM LOCK + SEARCH + / -       Beat Jump +N / -N (or Loop Move when looping)
  *   BPM LOCK + LOOP DIVIDE + / -  Jump size up / down (1/2/4/8/16/32 beats)
  *   BPM LOCK + LOOP IN            Quantize off / on (quant_loops, not saved)
+ *   BPM LOCK + BACK               Next list filter (browse: OFF / BPM / KEY / BOTH)
  *   BPM LOCK tap (no combo)       Replays press edge to stock BPM LOCK
  *   UTILITY > JUMP SIZE           View / cycle jump size on the FL display
  */
@@ -358,16 +359,30 @@ static u16 bj_k0(u16 w7, u16 w8)
     return k;
 }
 
+#define BJ_RAW_W9           C350_U16(0x0CD484A6)  /* 0x0200=BACK */
+#define BJ_W9_BACK          0x0200u
+
 static u16 bj_prev_w7;
 static u16 bj_prev_w8;
+static u16 bj_prev_w9;
+static u8 bj_back_used;         /* BACK went to a combo: hide it until it is released */
+
+/* browse.c: the next list filter (the message to show, 0 if none), and a message that came up while a list was built. */
+const char *c350_browse_next_filter(void) __attribute__((weak, noinline));
+const char *c350_browse_next_filter(void) { return 0; }
+const char *c350_browse_message(void) __attribute__((weak, noinline));
+const char *c350_browse_message(void) { return 0; }
 
 int c350_beat_jump_keys(void)
 {
     u16 w7 = BJ_RAW_W7, w8 = BJ_RAW_W8;
+    u16 w9 = BJ_RAW_W9, p9 = bj_prev_w9;
     u16 p7 = bj_prev_w7, p8 = bj_prev_w8;
+    const char *late;
 
     bj_prev_w7 = w7;
     bj_prev_w8 = w8;
+    bj_prev_w9 = w9;
 
     if (C350_PLAYER_STATE != C350_STATE_PLAYING && C350_PLAYER_STATE != C350_STATE_LOOPING)
         bj_left = 0;                 /* paused or cued: a new start */
@@ -381,6 +396,15 @@ int c350_beat_jump_keys(void)
     bj_taken_w7 &= w7;
     bj_taken_w8 &= w8;
     C350_KEY_K0 = (u16)(C350_KEY_K0 & ~bj_k0(bj_taken_w7, bj_taken_w8));
+    if (bj_back_used) {
+        if (w9 & BJ_W9_BACK)
+            C350_KEY_K1 = (u16)(C350_KEY_K1 & ~C350_K1_BACK);
+        else
+            bj_back_used = 0;
+    }
+    late = c350_browse_message();
+    if (late)
+        c350_ui_flash(late);
 
     if (bj_replay_tap) {
         bj_replay_tap = 0;
@@ -395,7 +419,16 @@ int c350_beat_jump_keys(void)
             bj_shift_held = 1u;
             bj_shift_used = 0;
         }
-        if ((w8 & 0x1000u) && !(p8 & 0x1000u)) {
+        if ((w9 & BJ_W9_BACK) && !(p9 & BJ_W9_BACK)) {
+            const char *msg = c350_browse_next_filter();
+
+            if (msg) {
+                bj_shift_used = 1u;
+                bj_back_used = 1u;
+                C350_KEY_K1 = (u16)(C350_KEY_K1 & ~C350_K1_BACK);
+                c350_ui_flash(msg);
+            }
+        } else if ((w8 & 0x1000u) && !(p8 & 0x1000u)) {
             bj_shift_used = 1u;
             bj_do(1);
         } else if ((w8 & 0x0800u) && !(p8 & 0x0800u)) {

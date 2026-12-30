@@ -8,7 +8,8 @@
  * played table and the sort hooks follow mods/browse/cdj850/payload/browse.c.
  * With track_list a track title shows what the list is sorted by ("128 Title", "8A Title"),
  * after a '=' when its key fits the loaded track's, a ':' when its BPM is
- * near the playing one, or a '+' when both do.
+ * near the playing one, or a '+' when both do. The filter (BPM LOCK + BACK)
+ * leaves only such tracks in the list.
  * What differs on the CDJ-350: the played time counts in the 1 ms key tick
  * (no display-pass hook), the sort order is a UTILITY item (SORT DEFAULT /
  * BPM / KEY, saved; the CDJ-350's MENU key is DISPLAY), and the sort hooks
@@ -57,10 +58,16 @@
 #define STOCK_SORT_MENU     C350_FN(0x0C06CC04, void, (u32))
 #define STOCK_UNMOUNT       C350_FN(0x0C04CA9C, int, (u32, u32))
 #define STOCK_MENU_CACHE    C350_FN(0x0C0B083C, int, (u32, u32, u32, volatile u32 *))
+#define STOCK_REPLY         C350_FN(0x0C054500, int, (u32, u32, u32, u32))
 #define STOCK_TRACK_QUERY   C350_FN(0x0C073C68, u32, (u32, u32, u32, u32, u32, u32))
 #define STOCK_MEMCMP        C350_FN(0x0C0FA384, int, (const void *, const void *, u32))
 #define STOCK_BROWSE_REDRAW C350_FN(0x0C036902, void, (void))  /* display side: cmd 3 / 0, current level */
 #define BROWSE_UI_STATE     C350_U32(0x0C9998F0)                /* 4 idle, 2 waiting for a reply */
+/* The browse client (docs/cdj350.md, "The browser keeps its own window"): source, level, saved place */
+#define CLIENT              C350_U32(0x0C991F54)
+#define CLIENT_SOURCE(c)    C350_U32((c) + 4)
+#define CLIENT_LEVEL(c, s)  C350_U32((c) + 0x2BDC + (s) * 4)
+#define CLIENT_PLACE(c, s, l) ((c) + 0x9EC8 + (s) * 0x1920 + (l) * 0x218)   /* count, top, cursor */
 #define STOCK_CURSOR_NEXT   C350_FN(0x0C107712, u32, (u32, u32 *))
 #define STOCK_ROW_COLUMN    C350_FN(0x0C107786, u32 *, (u32, u32, u8 *))
 #define STOCK_CURSOR_CLOSE  C350_FN(0x0C10753C, int, (u32))
@@ -233,8 +240,20 @@ int browse_add_item(u32 reply, u32 type, u32 attr, u32 title)
 
 enum sort_mode { SORT_DEFAULT, SORT_BPM, SORT_KEY };
 
+enum filter_mode { FILTER_OFF, FILTER_BPM, FILTER_KEY, FILTER_BOTH };
+
 /* A BPM this close to the playing one fits: the reach of a +-6 % fader. */
 #define FIT_BPM_PERCENT 6u
+#define FOLLOW_MS       300u
+
+static volatile u8 filter_mode;         /* not saved: a deck starts with whole lists */
+static volatile u8 filter_empty;        /* a list had no track that fits; to be shown */
+static volatile u8 list_shown;          /* the browser's last request was for the open list */
+static volatile u8 filter_renew;        /* key task: compare the open list anew */
+static u32 reply_rows;                  /* database task: rows left of the list just built, 0 if whole */
+static u32 filter_id;                   /* the loaded track the lists are compared with, */
+static u32 filter_bpm, filter_key;      /* ... its playing BPM x100 and key rank */
+volatile u32 browse_filtered;           /* evidence: lists shortened */
 
 static u8 request_sort;     /* database task: the order of the request being served */
 static volatile u32 sort_generation;    /* +1 per SORT change: older cached lists never match */
@@ -250,8 +269,10 @@ struct id_row {
  * database. Buffers from edbmalloc, in the database task. */
 static u32 open_rows;
 static u32 open_index;
-static u32 open_count;
+static u32 open_count;      /* rows */
+static u32 open_shown;      /* rows in the index: fewer when filtered */
 static u16 *open_stock;
+static u16 *open_place;     /* a row's position in the whole list, by row number */
 static u32 *open_bpm;       /* by row number */
 static u32 *open_key;
 static void *open_work;     /* count struct id_row for order_index */
@@ -374,9 +395,12 @@ static int is_open_request(void)
     return 1;
 }
 
+static void compare_with_loaded(void);
+
 int browse_track_cache(u32 cache, u32 selection, u32 request, volatile u32 *arguments)
 {
     request_sort = SORT_DEFAULT;
+    reply_rows = 0;
     if (usb_request(selection)) {
         u32 i;
 
@@ -384,6 +408,10 @@ int browse_track_cache(u32 cache, u32 selection, u32 request, volatile u32 *argu
         request_now = IN_BROWSER(selection) ? request & 0xFFFFu : 0;
         for (i = 0; i < 6; i++)
             request_args[i] = arguments[i + 1];
+        if (IN_BROWSER(selection)) {
+            compare_with_loaded();
+            list_shown = (u8)is_open_request();
+        }
         arguments[DB_REQUEST_SPARE_ARG] = request_sort | (sort_generation & 0xFFFu) << 8;
         if (track_list_on() && request_now && gives_tracks(request_now)) {
             if (!is_open_request())
@@ -394,6 +422,17 @@ int browse_track_cache(u32 cache, u32 selection, u32 request, volatile u32 *argu
             renew_copy(cache, selection, request, arguments);
     }
     return STOCK_MENU_CACHE(cache, selection, request, arguments);
+}
+
+/* Pool 0x0C04F650 (read at 0x0C04F58C): the reply to a list request. The
+ * stock handlers count the rows while they make them, before the filter takes
+ * some out: the browser would scroll past the end of the shorter list. */
+int browse_reply(u32 client, u32 request, u32 count, u32 flag)
+{
+    if (reply_rows && (s32)count > (s32)reply_rows)
+        count = reply_rows;
+    reply_rows = 0;
+    return STOCK_REPLY(client, request, count, flag);
 }
 
 static void sort_id_rows(struct id_row *v, u32 n)
@@ -508,14 +547,17 @@ static int track_list(u32 results)
 
 static void forget_open(void)
 {
+    list_shown = 0;
     open_results = 0;           /* first: title_label reads the arrays while it is set */
     open_request = 0;
     STOCK_FREE(open_ids);
     STOCK_FREE(open_stock);
+    STOCK_FREE(open_place);
     STOCK_FREE(open_bpm);
     STOCK_FREE(open_key);
     STOCK_FREE(open_work);
     open_stock = 0;
+    open_place = 0;
     open_bpm = open_key = 0;
     open_work = 0;
     open_ids = 0;
@@ -567,6 +609,8 @@ static void rank_keys(u32 *key, u32 count)
     }
 }
 
+static u32 filter_rows(u32 rows, u16 *index, u32 count, const u32 *bpm, const u32 *key);
+
 /* Keep the new list: its stock index and each row's BPM and key. */
 static int remember_open(u32 results)
 {
@@ -582,16 +626,18 @@ static int remember_open(u32 results)
     }
     forget_open();
     open_stock = STOCK_MALLOC(count * sizeof *open_stock);
+    open_place = STOCK_MALLOC(count * sizeof *open_place);
     open_bpm = STOCK_MALLOC(count * sizeof *open_bpm);
     open_key = STOCK_MALLOC(count * sizeof *open_key);
     open_work = STOCK_MALLOC(count * sizeof *ids);
     open_ids = ids = STOCK_MALLOC(count * sizeof *ids);
-    if (!open_stock || !open_bpm || !open_key || !open_work || !ids) {
+    if (!open_stock || !open_place || !open_bpm || !open_key || !open_work || !ids) {
         forget_open();
         return 0;
     }
     for (i = 0; i < count; i++) {
         open_stock[i] = index[i];
+        open_place[index[i]] = (u16)i;
         ids[i].id = ROW_ID(rows + i * ROW_SIZE);
         ids[i].row = i;
     }
@@ -601,6 +647,12 @@ static int remember_open(u32 results)
         return 0;
     }
     rank_keys(open_key, count);
+    open_shown = filter_rows(rows, open_stock, count, open_bpm, open_key);
+    if (open_shown != count) {
+        for (i = 0; i < open_shown; i++)
+            ((volatile u16 *)RESULTS_INDEX(results))[i] = open_stock[i];
+        RESULTS_COUNT(results) = (u16)open_shown;
+    }
     for (i = 0; i < 6; i++)
         open_args[i] = request_args[i];
     open_request = request_now;
@@ -608,7 +660,42 @@ static int remember_open(u32 results)
     open_index = (u32)index;
     open_count = count;
     open_results = results;
+    list_shown = 1;
     return 1;
+}
+
+/* The player looks for its place in its copy by the position that the track
+ * was loaded from, so the copy of a filtered list gets the same tracks in the
+ * same order. Its rows can be stored in another order than the open list's,
+ * so they are matched by their position in the whole list. Returns the rows
+ * left, 0 if this is not a copy of the open list. */
+static u32 follow_open(volatile u16 *index, u32 rows, u32 count)
+{
+    struct id_row *work;
+    u16 *whole;
+    u32 i, n = 0;
+
+    if (!open_results || count != open_count || open_shown == open_count)
+        return 0;
+    for (i = 0; i < count; i++)
+        if (ROW_ID(rows + index[open_place[open_ids[i].row]] * ROW_SIZE) != open_ids[i].id)
+            return 0;
+    work = STOCK_MALLOC(count * sizeof *work);
+    whole = STOCK_MALLOC(count * sizeof *whole);
+    if (work && whole) {
+        n = open_shown;
+        for (i = 0; i < count; i++)
+            whole[i] = index[i];
+        for (i = 0; i < n; i++)
+            index[i] = open_stock[i];
+        if (request_sort != SORT_DEFAULT && n > 1)
+            order_index(index, n, request_sort == SORT_BPM ? open_bpm : open_key, work);
+        for (i = 0; i < n; i++)
+            index[i] = whole[open_place[index[i]]];
+    }
+    STOCK_FREE(whole);
+    STOCK_FREE(work);
+    return n;
 }
 
 /* A track list that is not on the display: the player builds its own copy of
@@ -623,6 +710,12 @@ static void sort_other(u32 results)
     u32 *bpm, *key;
     u32 i;
 
+    i = follow_open(index, rows, count);
+    if (i) {
+        RESULTS_COUNT(results) = (u16)i;
+        reply_rows = i;
+        return;
+    }
     if (request_sort == SORT_DEFAULT || count < 2)
         return;
     ids = STOCK_MALLOC(count * sizeof *ids);
@@ -662,8 +755,10 @@ void browse_sort_results(u32 *regs, u32 *sp, u32 results)
     }
     if (!remember_open(results))
         return;
-    if (request_sort != SORT_DEFAULT && open_count > 1) {
-        order_index((volatile u16 *)open_index, open_count,
+    if (open_shown != open_count)
+        reply_rows = open_shown;
+    if (request_sort != SORT_DEFAULT && open_shown > 1) {
+        order_index((volatile u16 *)open_index, open_shown,
                     request_sort == SORT_BPM ? open_bpm : open_key, open_work);
         browse_sorted++;
     }
@@ -686,7 +781,7 @@ static void resort_open(u32 order)
         return;
     if (C350_U32(r + RESULTS_MAGIC_OFF) != RESULTS_MAGIC ||
         RESULTS_ROWS(r) != open_rows || RESULTS_INDEX(r) != open_index ||
-        RESULTS_COUNT(r) != open_count || !usb_request(RESULTS_SELECTION(r))) {
+        RESULTS_COUNT(r) != open_shown || !usb_request(RESULTS_SELECTION(r))) {
         /* Another list, or this one reopened from the menu cache with new
          * buffers. The browser asks for it again: with the new order in the
          * request a track list is built anew, sorted. */
@@ -695,12 +790,12 @@ static void resort_open(u32 order)
         return;
     }
     index = (volatile u16 *)open_index;
-    for (i = 0; i < open_count; i++)
+    for (i = 0; i < open_shown; i++)
         index[i] = open_stock[i];
-    if (order != SORT_DEFAULT && open_count > 1)
-        order_index(index, open_count, order == SORT_BPM ? open_bpm : open_key, open_work);
+    if (order != SORT_DEFAULT && open_shown > 1)
+        order_index(index, open_shown, order == SORT_BPM ? open_bpm : open_key, open_work);
     if (RESULTS_NUMBERED(r))
-        for (i = 0; i < open_count; i++)
+        for (i = 0; i < open_shown; i++)
             C350_U16(open_rows + index[i] * ROW_SIZE + 0x0A) = (u16)(i + 1);
     browse_resorted++;
     /* Have the browser fetch the visible rows again (it keeps its own copy
@@ -782,6 +877,125 @@ static u32 playing_bpm(void)
     if (!bpm || bpm >= 99950u || pitch <= -10000 || pitch > 10000)
         return 0;
     return (bpm * (u32)(10000 + pitch) + 5000u) / 10000u;
+}
+
+/* Which filters the loaded track allows: it needs a BPM, a key or both. */
+static int filter_ready(u32 mode, u32 id, u32 bpm, u32 key)
+{
+    return id && (mode == FILTER_KEY || bpm) && (mode == FILTER_BPM || key);
+}
+
+/* Before each list request of the browser. The open list is asked for again
+ * on every redraw: it stays compared with the same track until
+ * follow_loaded() or a new filter says otherwise. */
+static void compare_with_loaded(void)
+{
+    u32 id = loaded_id();
+
+    if (!filter_renew && is_open_request())
+        return;
+    filter_renew = 0;
+    filter_id = id;
+    filter_bpm = playing_bpm();
+    filter_key = loaded_key(id);
+}
+
+/* Leaves only the rows that fit in the index, in its order; returns how many.
+ * The loaded track stays in. With none left, the list stays whole. */
+static u32 filter_rows(u32 rows, u16 *index, u32 count, const u32 *bpm, const u32 *key)
+{
+    u32 mode = filter_mode, i, n = 0, pass;
+
+    if (mode == FILTER_OFF || !filter_ready(mode, filter_id, filter_bpm, filter_key))
+        return count;
+    for (pass = 0; pass < 2; pass++) {
+        for (i = n = 0; i < count; i++) {
+            u32 row = index[i];
+
+            if (ROW_ID(rows + row * ROW_SIZE) != filter_id &&
+                ((mode != FILTER_KEY && !browse_bpm_fits(bpm[row], filter_bpm)) ||
+                 (mode != FILTER_BPM && !browse_keys_fit(key[row], filter_key))))
+                continue;
+            if (pass)
+                index[n] = (u16)row;
+            n++;
+        }
+        if (n == 0) {
+            filter_empty = 1;
+            return count;
+        }
+    }
+    browse_filtered++;
+    return n;
+}
+
+/* Key task: the browser asks for its list again, compared with the track that
+ * is loaded now, and shows it from the top: the old place means nothing. */
+static void renew_list(void)
+{
+    u32 c = CLIENT, s = c ? CLIENT_SOURCE(c) : 0;
+
+    filter_renew = 1;
+    sort_generation++;
+    if (BROWSE_UI_STATE != 4)
+        return;                         /* busy: its next request is compared anew */
+    if (c && list_shown && s < 4u && CLIENT_LEVEL(c, s) < 12u) {
+        u32 place = CLIENT_PLACE(c, s, CLIENT_LEVEL(c, s));
+
+        C350_U32(place + 4) = 0;
+        C350_U32(place + 8) = 0;
+    }
+    STOCK_BROWSE_REDRAW();
+}
+
+/* BPM LOCK + BACK (beat_jump.c): the next filter. The browser asks for its
+ * list again, and the database task leaves out what does not fit. */
+const char *c350_browse_next_filter(void)
+{
+    static const char *const names[] = { "FILTER OFF", "FILTER BPM", "FILTER KEY", "FILTER BOTH" };
+    u32 mode = filter_mode, id = loaded_id(), bpm = playing_bpm(), key = loaded_key(id);
+
+    if (!track_list_on() || !browse_on || !export_mounted)
+        return 0;
+    if (mode == FILTER_OFF && !id)
+        return "NO TRACK";
+    do
+        mode = (mode + 1u) % 4u;
+    while (mode != FILTER_OFF && !filter_ready(mode, id, bpm, key));
+    if (mode == FILTER_OFF && filter_mode == FILTER_OFF)
+        return "NO BPM OR KEY";
+    filter_mode = (u8)mode;
+    filter_empty = 0;
+    renew_list();
+    return names[mode];
+}
+
+/* Another track was loaded: once the browser is back on the display, its
+ * filtered list is compared with that one. Not before: the player makes its
+ * copy of the list (follow_open) while the track loads. */
+static void follow_loaded(void)
+{
+    static u32 since;
+    u32 state = C350_PLAYER_STATE, id;
+
+    if (filter_mode == FILTER_OFF || !export_mounted || VIEW_SHOWN == 1 || !list_shown ||
+        BROWSE_UI_STATE != 4 || state < C350_STATE_PLAYING || state > C350_STATE_CUED ||
+        (id = loaded_id()) == 0 || id == filter_id || filter_renew) {
+        since = TICK_MS;
+        return;
+    }
+    if (TICK_MS - since >= FOLLOW_MS)
+        renew_list();
+}
+
+/* beat_jump.c asks on every pass of the key task. */
+const char *c350_browse_message(void)
+{
+    follow_loaded();
+    if (!filter_empty)
+        return 0;
+    filter_empty = 0;
+    return "NONE FIT";
 }
 
 static int put_number(u16 *out, int n, u32 v)

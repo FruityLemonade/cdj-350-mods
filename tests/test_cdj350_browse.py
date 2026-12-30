@@ -46,6 +46,7 @@ DB_CACHE, COPY = 0x0CD2E10C, 0x0F210000                  # the menu caches, the 
 RESULTS, ROWS, INDEX, DBROWS, HEAP = 0x0F103000, 0x0F103100, 0x0F103300, 0x0F103400, 0x0F104000
 NEXT_PTR = 0x0F103F00
 IRQ_RESTORE = 0x0C0BAF6C
+CLIENT_PTR, CLIENT = 0x0C991F54, 0x0F200000               # the browser's own window
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
 needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj350/c350_main_unpacked.bin is not present (needs CDJ_EMULATOR)")
@@ -166,6 +167,7 @@ def _mem(p):
 """ % HEAP)                                               # edbmalloc: a bump allocator
     _stub(m, 0x0C07F508, _log(7))                         # edbfree
     _stub(m, 0x0C036902, _log(11))                        # browser redraw (cmd 3 / 0)
+    _stub(m, 0x0C054500, _log(12))                        # reply to a list request
     m.add(0x0C9998F0, bytes(16))
     m.put32(0x0C9998F0, 4)                                # browser idle
     _stub(m, 0x0C06BD38, _log(8, REC))                    # record_of_track
@@ -178,6 +180,8 @@ def _mem(p):
     _stub(m, 0x0C07D14C, _log(12, 1))                     # key name: not found
     _stub(m, 0x0C0BAF62, "rts\n mov #0,r0\n")             # interrupts off
     _stub(m, IRQ_RESTORE, "rts\n nop\n")
+    m.add(CLIENT_PTR & ~0xF, bytes(0x20))                 # browse client: none
+    m.add(CLIENT, bytes(0x12000))
     return m
 
 
@@ -540,12 +544,18 @@ def test_the_players_own_list_copy_leaves_the_open_list(p):
     _call(p, m, "c350_ui_utility_select", 3, 5)            # SORT KEY still finds it
     assert m.u32(_sym(p, "browse_resorted")) == opened + 1
 
-# ---- match marks ----
 
-PITCH = 0x0CD4853E
+# ---- the filter (BPM LOCK + BACK) and the BPM mark ----
+
+PITCH, TICK = 0x0CD4853E, 0x0CD2DCC0
 # at 128.00 in 8A: 21 fits in both, 22 only in key, 23 only in BPM, 24 in neither, 25 has no values
 MIXED = [(24, 10000, 3), (22, 10000, 2), (20, 12800, 1), (21, 13500, 2), (23, 12100, 3), (25, 0, 0)]
 WHEEL = {1: "8A", 2: "9A", 3: "2B"}
+
+
+def _cstr(m, a):
+    raw = bytes(m.read(a, 16))
+    return raw[:raw.index(0)].decode()
 
 
 def _loaded(pk, m, rid, bpm, pitch=0):
@@ -561,6 +571,28 @@ def _loaded(pk, m, rid, bpm, pitch=0):
     m.write(PITCH, struct.pack(">h", pitch))
 
 
+def _filter_mem(pk, rid=20, bpm=12800, pitch=0):
+    m = _key_mem(pk, WHEEL)
+    _call(pk, m, "browse_mount_export", 3)
+    m.add(TICK & ~0xF, bytes(16))
+    _loaded(pk, m, rid, bpm, pitch)
+    _show(pk, m, MIXED)
+    return m
+
+
+def _show(pk, m, tracks, sort=0, request=0x1105):
+    _request(pk, m, sort, request=request)
+    _results(m, tracks)
+    m.write(RESULTS + 7, b"\x01")
+    _hook(pk, m, RESULTS)
+    return _listed(m, tracks)
+
+
+def _listed(m, tracks):
+    n = struct.unpack(">H", bytes(m.read(RESULTS + 2, 2)))[0]
+    return [tracks[i][0] for i in _order(m, n)]
+
+
 @pytest.mark.parametrize("bpm,playing,fit", [
     (12800, 12800, 1), (13568, 12800, 1), (13569, 12800, 0), (12032, 12800, 1), (12031, 12800, 0),
     (0, 12800, 0), (12800, 0, 0), (99950, 99950, 0)])
@@ -568,13 +600,120 @@ def test_bpms_that_fit(p, bpm, playing, fit):
     assert _call(p, _mem(p), "browse_bpm_fits", bpm, playing) == fit
 
 
-def test_marks_for_key_bpm_and_both(pk):
-    m = _key_mem(pk, WHEEL)
-    _call(pk, m, "browse_mount_export", 3)
-    _loaded(pk, m, 20, 12800)
-    _request(pk, m, 0)
-    _results(m, MIXED)
+def test_filter_steps_through_bpm_key_both_off(pk):
+    m = _filter_mem(pk)
+    for n, (name, want) in enumerate([("FILTER BPM", [20, 21, 23]), ("FILTER KEY", [22, 20, 21]),
+                                      ("FILTER BOTH", [20, 21]), ("FILTER OFF", [t[0] for t in MIXED])]):
+        assert _cstr(m, _call(pk, m, "c350_browse_next_filter")) == name
+        assert _calls(m, 11) == n + 1                      # the browser asks again
+        assert _show(pk, m, MIXED) == want
+    assert m.u32(_sym(pk, "browse_filtered")) == 3
+
+
+def test_filter_starts_at_the_top_of_the_open_list(pk):
+    m = _filter_mem(pk)
+    m.put32(CLIENT_PTR, CLIENT)
+    m.put32(CLIENT + 4, 1)                                 # source 1, level 2
+    m.put32(CLIENT + 0x2BDC + 4, 2)
+    place = CLIENT + 0x9EC8 + 0x1920 + 2 * 0x218
+    for i, v in enumerate((608, 40, 3)):
+        m.put32(place + 4 * i, v)
+    _call(pk, m, "c350_browse_next_filter")
+    assert [m.u32(place + 4 * i) for i in range(3)] == [608, 0, 0]
+    _request(pk, m, 0, request=0x1000)                     # another level: its place stays
+    m.put32(place + 4, 7)
+    _call(pk, m, "c350_browse_next_filter")
+    assert m.u32(place + 4) == 7
+
+
+def test_the_reply_has_the_row_count_of_the_filtered_list(pk):
+    """The stock handlers count the rows before the filter: the knob would scroll past the end."""
+    m = _filter_mem(pk)
+    _call(pk, m, "browse_reply", 1, 2, 6, 0)
+    assert [_arg(m, 12, i) for i in range(4)] == [1, 2, 6, 0]
+    _call(pk, m, "c350_browse_next_filter")
+    _show(pk, m, MIXED)
+    _call(pk, m, "browse_reply", 1, 2, 6, 0)
+    assert _arg(m, 12, 2) == 3
+    _show(pk, m, MIXED)
+    _call(pk, m, "browse_reply", 1, 2, 0xFFFFFFFF, 0)      # an error stays one
+    assert _arg(m, 12, 2) == 0xFFFFFFFF
+    _request(pk, m, 0, request=0x1000)                     # nothing left over for the next request
+    _call(pk, m, "browse_reply", 1, 2, 9, 0)
+    assert _arg(m, 12, 2) == 9
+
+
+def test_filter_uses_the_playing_bpm(pk):
+    m = _filter_mem(pk, pitch=-600)                        # 128 at -6 % plays at 120.32
+    _call(pk, m, "c350_browse_next_filter")
+    assert _show(pk, m, MIXED) == [20, 23]
+
+
+def test_filter_keeps_the_sort_order_and_a_sort_change_keeps_the_filter(pk):
+    m = _filter_mem(pk)
+    _call(pk, m, "c350_browse_next_filter")
+    assert _show(pk, m, MIXED, sort=1) == [23, 20, 21]
+    _call(pk, m, "c350_ui_utility_select", 3, 5)           # SORT KEY
+    assert _listed(m, MIXED) == [23, 20, 21]
+    _call(pk, m, "c350_ui_utility_select", 3, 5)           # SORT DEFAULT
+    assert _listed(m, MIXED) == [20, 21, 23]
+    assert [_positions(m, 6)[i] for i in (2, 3, 4)] == [1, 2, 3]
+
+
+def test_filter_with_nothing_that_fits_shows_the_whole_list(pk):
+    m = _filter_mem(pk, rid=77, bpm=17400)                 # a loaded track of another list
+    _call(pk, m, "c350_browse_next_filter")
+    assert _show(pk, m, MIXED) == [t[0] for t in MIXED]
+    assert _cstr(m, _call(pk, m, "c350_browse_message")) == "NONE FIT"
+    assert _call(pk, m, "c350_browse_message") == 0        # said once
+
+
+def test_filter_skips_what_the_loaded_track_does_not_have(pk):
+    m = _filter_mem(pk, rid=20, bpm=0)
+    assert _cstr(m, _call(pk, m, "c350_browse_next_filter")) == "FILTER KEY"
+    assert _cstr(m, _call(pk, m, "c350_browse_next_filter")) == "FILTER OFF"
+    m.write(0x0C9B8162, b"\0\0")                           # nothing loaded
+    assert _cstr(m, _call(pk, m, "c350_browse_next_filter")) == "NO TRACK"
+
+
+def test_filtered_list_follows_the_next_loaded_track(pk):
+    m = _filter_mem(pk)
+    _call(pk, m, "c350_browse_next_filter")
+    assert _show(pk, m, MIXED) == [20, 21, 23]
+    m.put32(TICK, 1000)
+    _call(pk, m, "c350_browse_message")
+    _loaded(pk, m, 24, 10000)
+    assert _show(pk, m, MIXED) == [20, 21, 23]             # a plain redraw keeps the list
+    redraws = _calls(m, 11)
+    for ms in (0, 299):
+        m.put32(TICK, 1000 + ms)
+        _call(pk, m, "c350_browse_message")
+    assert _calls(m, 11) == redraws
+    m.put32(TICK, 1300)
+    _call(pk, m, "c350_browse_message")
+    assert _calls(m, 11) == redraws + 1
+    assert _show(pk, m, MIXED) == [24, 22]
+
+
+def test_the_players_copy_of_a_filtered_list(pk):
+    """The same tracks in the same order, though the copy stores its rows the other way round."""
+    m = _filter_mem(pk)
+    _call(pk, m, "c350_browse_next_filter")
+    assert _show(pk, m, MIXED, sort=1) == [23, 20, 21]
+    turned = MIXED[::-1]
+    _request(pk, m, 1, selection=0x00030301)
+    _results(m, turned, selection=0x00030301)
+    for i in range(6):
+        m.write(INDEX + 2 * i, struct.pack(">H", 5 - i))
     _hook(pk, m, RESULTS)
+    assert _listed(m, turned) == [23, 20, 21]
+    _results(m, turned[1:], selection=0x00030301)          # another list: sorted, not filtered
+    _hook(pk, m, RESULTS)
+    assert len(_listed(m, turned[1:])) == 5
+
+
+def test_marks_for_key_bpm_and_both(pk):
+    m = _filter_mem(pk)
     _call(pk, m, "browse_tick")
     assert [_title(pk, m, i, "T") for i in (20, 21, 22, 23, 24, 25)] == ["T", "+T", "=T", ":T", "T", "T"]
     m.write(PITCH, struct.pack(">h", -600))                # the mark follows the tempo slider
@@ -592,3 +731,4 @@ def test_nothing_of_this_without_the_track_list_mod(p):
         _entry(m, 11, "AAA")
         _call(p, m, "browse_add_item", 0x77, 0x04, 0x10, CACHE + 0x14)
         assert _arg(m, 1, 3) == CACHE + 0x14                # stock's own title
+    assert _call(p, m, "c350_browse_next_filter") == 0

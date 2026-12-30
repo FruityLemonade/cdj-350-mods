@@ -328,6 +328,9 @@ function cheatSheetGroups(option) {
       ["divideMinus / dividePlus", "Halve or double the loop", "While a loop plays on USB."],
       ["lock + loopIn", "Quantize on or off", "Isn't saved. QUANTIZE has to be ON in UTILITY."],
     ]],
+    ["Track lists", [
+      ["lock + back", "Filter by BPM, key or both", "Shows what fits the loaded track. Press again for the next filter, then off."],
+    ]],
     ["Beat Jump", [
       ["lock + searchBack / searchNext", "Jump back or ahead", "In a loop, the whole loop moves."],
       ["lock + divideMinus / dividePlus", "Set the jump size", "1 to 32 beats."],
