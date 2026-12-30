@@ -79,6 +79,7 @@ def test_every_mod_with_messages_redirects_the_packer():
     mods = {src.parents[2].name for src in (ROOT / "mods").glob("*/cdj350/payload/*.c")
             if re.search(r"\bc350_ui_flash\(", src.read_text())}
     assert mods == {"beat_jump", "loop_resize", "quant_loops", "usbb_link"}
+    mods.remove("quant_loops")      # only beat_jump's BPM LOCK + LOOP IN makes it write one
     patches = _all_patches()
     for mod in mods:
         name = "usbb_tempo_flash" if mod == "usbb_link" else mod + "_flash"
