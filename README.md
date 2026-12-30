@@ -76,6 +76,8 @@ All four live under [github.com/FruityLemonade](https://github.com/FruityLemonad
 
 ## Development
 
+Want to help? [CONTRIBUTING.md](CONTRIBUTING.md) explains where things go and what a pull request needs.
+
 ### Build the site locally
 
 Build the SH-2A toolchain once with `tools/sh_elf_toolchain.sh`. It installs into `tools/sh-elf`, where the build finds it; `CDJ850_SH_ELF` can point to another one.
