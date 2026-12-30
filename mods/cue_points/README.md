@@ -19,6 +19,6 @@ The list holds up to 8 cues: hot cues A to H first, then memory cues by time. Th
 | `LOOP` | leave the loop first |
 | `END` | too close to the end of the track |
 
-A cue whose audio is not in the buffer is decoded beside it, into one of two slots of 1.92 s, while the music plays on. The jump copies the slot into the buffer and moves the read pointer. How that works is described at the top of [`payload/cue_points.c`](cdj350/payload/cue_points.c). Positions are rounded to blocks of 1.9 ms; what a jump rounds away goes into the next one, so jumps in a row stay on the beat. In the emulator's sound (WAV, FLAC and MP3) three jumps in a row were at most 1.1 ms off.
+A cue whose audio is not in the buffer is decoded beside it, into one of two slots of 1.92 s, while the music plays on. The jump copies the slot into the buffer and moves the read pointer. How that works is described at the top of [`payload/cue_points.c`](cdj350/payload/cue_points.c). Positions are rounded to blocks of 1.9 ms; what a jump rounds away goes into the next one, so jumps in a row stay on the beat. In the emulator's sound (WAV, 96 kHz FLAC and VBR MP3) three jumps in a row were at most 1.1 ms off.
 
 By [irvingjrrr-debug](https://github.com/irvingjrrr-debug/cdjs-350-mod) (GPL-2.0-or-later). Changed here: the list is drawn where our builds pack the panel's rows, the slots sit below the other deck's waveform, and the rounding above is new.
