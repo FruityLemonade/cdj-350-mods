@@ -189,16 +189,16 @@ FEATURES = (
 BUILDS = {
     "standard": {
         "title": "Standard build",
-        "version": "1.24",
-        "versionLine": "Ver 1.24",
+        "version": "1.26",
+        "versionLine": "Ver 1.26",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-350.",
         "mods": PROVEN,
     },
     "experimental": {
         "title": "Experimental build",
-        "version": "1.25",
-        "versionLine": "V1.25 (1.14)",
+        "version": "1.27",
+        "versionLine": "V1.27 (1.14)",
         "badge": "Emulator tested only",
         "description": (
             "For trying what's next. Everything in the Standard build plus newer mods "

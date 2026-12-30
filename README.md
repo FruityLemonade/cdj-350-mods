@@ -18,7 +18,7 @@ CDJ-350 during USB playback in the [emulator](https://github.com/FruityLemonade/
 3. Add the original file. The patcher checks the official SHA-256 and works on your copy in the browser.
 4. Patch it, download the new `C350MAIN.UPD` and install it. The page shows how, and gives you a cheat sheet with the buttons.
 
-The update carries the number of its build, now `1.24` for Standard and `1.25` for Experimental (see [CHANGELOG.md](CHANGELOG.md)). The deck skips an update with the number it already runs.
+The update carries the number of its build, now `1.26` for Standard and `1.27` for Experimental (see [CHANGELOG.md](CHANGELOG.md)). The deck skips an update with the number it already runs.
 
 Keep the original update and use the [official CDJ-350 update guide](https://downloads.support.alphatheta.com/firmwares/dj-players/CDJ-350/CDJ-350_update_guide_en.pdf) for the deck's update procedure.
 
@@ -26,7 +26,7 @@ Keep the original update and use the [official CDJ-350 update guide](https://dow
 
 ### Standard build (hardware tested)
 
-All of these have been tested on a real CDJ-350 (note: since 1.22 the Standard build routes `info_order`'s rotary through the shared `c350_info` helper and uses the updated shared FLAC code, and 1.24 fixes `SORT` in a reopened list; these changes have only run in the emulator and unit tests):
+All of these have been tested on a real CDJ-350 (note: since 1.22 the Standard build routes `info_order`'s rotary through the shared `c350_info` helper and uses the updated shared FLAC code, 1.24 fixes `SORT` in a reopened list, and 1.26 fixes the wrong song after `SORT` and hand-set loops that slipped off the beat; these changes have only run in the emulator and unit tests):
 
 - **USB FLAC playback**: stereo 16- or 24-bit FLAC at 44.1 or 48 kHz (the Experimental build adds 88.2 and 96 kHz).
 - **Quantized loops**: snap loop points (and CUE while paused) to the rekordbox grid and wrap on audio blocks to prevent drift (including grids whose tempo changes inside the loop). In `UTILITY`, use `QUANTIZE` to switch the mod on or off and `Q SIZE` to select 1, 1/2 or 1/4 beat. The settings are saved.
