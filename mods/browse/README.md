@@ -19,4 +19,4 @@ known tracks. See `docs/cdj350.md`, "Browse".
 
     .venv/bin/python mods/patch_update.py --model cdj350 C350MAIN.UPD out.UPD browse
 
-The Experimental build adds BPM, key and match marks to these lists: [track_list](../track_list/README.md).
+A track gets the `*` after 60 seconds of playback, as on the CDJ-850. The Experimental build adds BPM, key and match marks to these lists: [track_list](../track_list/README.md).

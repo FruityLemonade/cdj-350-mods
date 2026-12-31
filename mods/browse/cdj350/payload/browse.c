@@ -16,7 +16,7 @@
  */
 #include "c350_ui.h"
 
-#define PLAYED_MS       20000u      /* counted in steps of PLAYED_STEP */
+#define PLAYED_MS       60000u      /* counted in steps of PLAYED_STEP */
 #define HISTORY_SIZE    1024u
 #define TITLE_WORDS     128
 #define DB_ID_COL       0u
@@ -90,6 +90,9 @@ int info_order_semitones(s32 pitch) { (void)pitch; return 0; }
 extern u32 usbb_master_key(void) __attribute__((weak));
 extern u32 usbb_sync_bpm(void) __attribute__((weak));
 extern int usbb_sync_pitch(u32 bpm100, s32 *pitch) __attribute__((weak));
+extern int usbb_shared_mark_played(u32 id) __attribute__((weak));
+extern int usbb_shared_was_played(u32 id) __attribute__((weak));
+extern u32 usbb_shared_played_revision(void) __attribute__((weak));
 
 struct played_track {
     u32 id;
@@ -102,6 +105,7 @@ static volatile struct played_track played[HISTORY_SIZE];
 static volatile u32 mount_generation;
 static volatile u8 export_mounted;
 static volatile u32 history_generation;
+static u32 pending_played;
 
 volatile u32 browse_marked;             /* evidence: titles prefixed */
 volatile u32 browse_sorted;             /* evidence: sorted USB track lists */
@@ -176,12 +180,15 @@ void browse_tick(void)
             played[i].id = 0;
             played[i].elapsed = 0;
         }
+        pending_played = 0;
         history_generation = generation;
     }
     if (++ticks % PLAYED_STEP)
         return;
     if (!browse_on || !export_mounted || C350_SOURCE_INDEX != 2 || C350_IS_USB_MODE != 1)
         return;
+    if (pending_played && usbb_shared_mark_played && usbb_shared_mark_played(pending_played))
+        pending_played = 0;
     state = C350_PLAYER_STATE;
     if (state != C350_STATE_PLAYING && state != C350_STATE_LOOPING)
         return;
@@ -191,6 +198,11 @@ void browse_tick(void)
         if (slot && slot->elapsed < PLAYED_MS) {
             slot->id = id;
             slot->elapsed += PLAYED_STEP;
+            if (slot->elapsed >= PLAYED_MS) {
+                slot->elapsed = PLAYED_MS;
+                if (usbb_shared_mark_played && !usbb_shared_mark_played(id))
+                    pending_played = id;
+            }
         }
     }
 }
@@ -199,7 +211,8 @@ int browse_played(u32 id)
 {
     volatile struct played_track *slot = history_slot(id);
 
-    return slot && slot->id == id && slot->elapsed >= PLAYED_MS;
+    return (slot && slot->id == id && slot->elapsed >= PLAYED_MS) ||
+           (usbb_shared_was_played && usbb_shared_was_played(id));
 }
 
 /* Pool 0x0C02CE98 (read at 0x0C02CDF2): the browse reply adds its header
@@ -358,6 +371,7 @@ static u32 track_request_next;
 static u32 track_nonce;
 static u32 request_now;
 static u32 request_args[6];
+static u32 shared_revision_seen, shared_stamp;
 
 static int gives_tracks(u32 request)
 {
@@ -391,7 +405,20 @@ int browse_track_cache(u32 cache, u32 selection, u32 request, volatile u32 *argu
         request_now = IN_BROWSER(selection) ? request & 0xFFFFu : 0;
         for (i = 0; i < 6; i++)
             request_args[i] = arguments[i + 1];
-        arguments[DB_REQUEST_SPARE_ARG] = request_sort | (sort_generation & 0xFFFu) << 8;
+        {
+            u32 shared = usbb_shared_played_revision ? usbb_shared_played_revision() : 0;
+
+            /* Word 7: bits 0..1 sort, 2..7 shared played-mark stamp, 8..19
+             * SORT generation, 20..30 track-list nonce, 31 track-list flag.
+             * The stamp moves once per shared played-journal revision so a
+             * list cached before a played mark is never reused after it. */
+            if (shared != shared_revision_seen) {
+                shared_revision_seen = shared;
+                shared_stamp = (shared_stamp + 1u) & 0x3Fu;
+            }
+            arguments[DB_REQUEST_SPARE_ARG] = request_sort |
+                (sort_generation & 0xFFFu) << 8 | (shared_stamp << 2);
+        }
         if (track_list_on() && request_now && gives_tracks(request_now)) {
             if (!is_open_request())
                 track_nonce = (track_nonce + 1u) & 0x7FFu;

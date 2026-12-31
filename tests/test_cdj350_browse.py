@@ -5,14 +5,14 @@
   are shared), the browse pool words are outside the boot-critical closure, and the image passes
   the validator;
 * the payload on the SH-2A interpreter: the 1 ms tick counts the loaded track's play time only
-  while it plays, a title played more than 20 s gets a '*' in the reply, every USB request's
+  while it plays, a title played more than 60 s gets a '*' in the reply, every USB request's
   cache key carries the order chosen now (word 7), the finish_results hook (r12 = results)
   reorders a track list's index by BPM or key keeping the stock order among equal values and
   leaves other lists and the DEFAULT order alone, UTILITY SORT cycles DEFAULT, BPM, KEY in the
   mod flags and reorders the open list in place (no database call), and only while the results
   still hold it.
 Live (QEMU, by hand, docs/cdj350.md): UTILITY SORT BPM lists TRACK and a playlist by BPM, a SORT
-change applies inside an open list; after 20 s of play the list shows "*BBB 128".
+change applies inside an open list; after 60 s of play the list shows "*BBB 128".
 """
 import struct
 import sys
@@ -222,14 +222,17 @@ def _utf16(m, a):
     return raw[:end].decode("utf-16-be")
 
 
-def test_played_marker_after_20_seconds(p):
+def test_played_marker_after_60_seconds(p):
     m = _mem(p)
     _call(p, m, "browse_mount_export", 3)
     assert _calls(m, 2) == 1 and _arg(m, 2, 0) == 3
     _playing(m, 42)
-    for _ in range(20002):
+    for _ in range(59992):
         _call(p, m, "browse_tick")
-    assert _calls(m, 0) == 20002
+    assert _call(p, m, "browse_played", 42) == 0
+    for _ in range(10):
+        _call(p, m, "browse_tick")
+    assert _calls(m, 0) == 60002
     assert _call(p, m, "browse_played", 42) == 1
     assert _call(p, m, "browse_played", 43) == 0
     _entry(m, 42, "BBB 128")
@@ -618,8 +621,8 @@ def test_marks_go_by_the_key_you_would_hear():
     m.put32(_sym(pk, "sync_bpm"), 3200)
     m.write(TEMPO_RANGE, b"\4")
     assert marked() == {20}                                # 21 goes down a semitone, 22 up four
-    m.write(TEMPO_RANGE, b"\1")                            # 100 BPM can't follow within 6 %
-    assert marked() == {20, 22}
+    m.write(TEMPO_RANGE, b"\1")                            # WIDE would reach 100 BPM; still not a key fit
+    assert marked() == {20}
     m.write(MASTER_TEMPO, b"\1")
     assert marked() == {20, 21, 22}
 
