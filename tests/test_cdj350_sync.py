@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import payloadbuild  # noqa: E402
 import test_cdj350_quant_loops as tq  # noqa: E402
-from sh2a import Memory  # noqa: E402
+from sh2a import Memory, Sh2a  # noqa: E402
 from standins import _stub  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
@@ -35,6 +35,7 @@ TEMPO, BEAT = "tempo", "beat"
 LINK = 0x30000                       # supported, beat control
 GRANTED, BUSY, MASTER = LINK | 0x8000, LINK | 0x4000, LINK | 0xC000
 OFFER_BEAT = 0x80000
+NUDGE = 0x100000                     # local TEMPO_REF_MASTER_NUDGE
 BPM = 130 * 25                       # the other deck; this one's track is 128
 CLAIM, YIELD = 16, 32
 PITCH = 156                          # 128 -> 130 in 1/100 %
@@ -52,6 +53,7 @@ class Deck:
         mem.add(FEEDER, bytes(0x500))
         mem.add(PANEL, bytes(0x3000))
         mem.add(0x0C1CAF00, bytes(0x100))
+        mem.add(0xFFFC1C00, bytes(0x100))                 # USB function registers (EP0 tests)
         mem.add(TICK, bytes(4))
         mem.add(0x0C9BE004, b"\xC3\x02\x10" + bytes(0x15))
         mem.add(tq.SECTOR_TABLE, b"".join(struct.pack(">4I", f, 0, 0, 0) for f in range(40)))
@@ -164,6 +166,16 @@ def deck(payload):
     return d
 
 
+def call_big(deck, name, *args):
+    """Call a routine that polls a USB FIFO (its spin limit needs more than the default interpreter cap)."""
+    cpu = Sh2a(deck.mem)
+    cpu.r[15] = 0x0F003800
+    for i, a in enumerate(args):
+        cpu.r[4 + i] = a & 0xFFFFFFFF
+    cpu.run(payloadbuild.lookup(deck.p.symbols, name), Sh2a.RET, limit=1000000)
+    return cpu.r[0]
+
+
 def text(deck):
     a, out = deck.get("ui_flash_msg"), b""
     while a and (c := deck.mem.read(a + len(out), 1)) != b"\0":
@@ -231,6 +243,51 @@ def nudge(deck):
     jog = deck.mem.u16(JOG) + 64
     deck.mem.write(JOG, struct.pack(">H", jog))
     deck.run(GRANTED | BPM)
+
+
+def test_hello_advertises_nudge_and_keeps_existing_capabilities(payload):
+    d = Deck(payload)
+    assert d.addr("link_capabilities") is not None
+    caps = d.call("link_capabilities")
+    assert caps & 64
+    assert caps & (1 | 2 | 4 | 8 | 16 | 32) == (1 | 2 | 4 | 8 | 16 | 32)
+
+
+def test_28_byte_phase_reply_sets_master_nudge(deck):
+    call_big(deck, "serve_phase", 0x4000, BPM, 28)
+    assert deck.get("tempo_reference") & NUDGE
+    pkt = deck.addr("phase_pkt")
+    assert deck.mem.read(pkt + 24, 4) == bytes(4)
+    call_big(deck, "serve_phase", 0x4000, BPM, 24)
+    assert not deck.get("tempo_reference") & NUDGE
+    call_big(deck, "serve_phase", 0, BPM, 28)
+    assert not deck.get("tempo_reference") & NUDGE
+
+
+def test_stale_reference_clears_master_nudge(deck):
+    deck.mem.put32(TICK, deck.now)
+    deck.put("tempo_reference", LINK | MASTER | BPM | NUDGE)
+    deck.put("phase_peer_at", deck.now - 1000)
+    deck.put("phase_peer", 0)
+    assert not deck.call("usbb_tempo_reference", 0x0F000000) & NUDGE
+
+
+def test_master_nudge_flags_and_follower_drops_to_tempo_sync(payload):
+    master = Deck(payload)
+    master.run(MASTER | BPM, 100)
+    assert master.get("usbb_sync_master") == 1
+    jog = master.mem.u16(JOG) + 64
+    master.mem.write(JOG, struct.pack(">H", jog))
+    master.run(MASTER | BPM, 20)
+    assert master.flags & 64
+    master.run(MASTER | BPM, 300)
+    assert not master.flags & 64
+
+    follower = Deck(payload)
+    follower.run(LINK | BPM, 1000)
+    follow(follower, BEAT)
+    follower.run(LINK | BPM | NUDGE, 20)
+    assert not follower.beat and follower.state == FOLLOWING
 
 
 def follow(deck, mode=BEAT):
