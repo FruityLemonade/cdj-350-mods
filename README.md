@@ -1,84 +1,198 @@
-# CDJ-350 Mods
+# CDJ-350 Firmware Patcher
 
-A web page that adds features to the firmware of your Pioneer CDJ-350, such as FLAC playback and quantized loops. It is for CDJ-350 owners: you load Pioneer's original firmware file, choose a build, and download an update to install on your deck.
-
-[Open the firmware patcher](https://fruitylemonade.github.io/cdj-350-mods/)
+Custom firmware for the Pioneer CDJ-350: FLAC, quantized loops, a scrolling waveform, exact BPM and key, sorted track lists and more. The Experimental build adds exFAT sticks, Beat Jump, cue points and [USBdjLink](#play-from-a-computer-usbdjlink), which plays a rekordbox library straight from a computer. Pick a build on the patcher page, add Pioneer's firmware file, and download an update that's ready to install.
 
 <p align="center">
-  <a href="docs/img/decks/cdj350-face.png"><img src="docs/img/decks/cdj350-face.png" alt="CDJ-350 virtual deck with the display and illuminated controls" width="300"></a>
-  <a href="docs/img/decks/cdj350.png"><img src="docs/img/decks/cdj350.png" alt="CDJ-350 display during track playback" width="440"></a>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="web/deck.webp">
+    <img src="web/deck-playing.webp" alt="CDJ-350 seen from above, playing a track with a waveform under the title" width="340">
+  </picture>
+</p>
+<p align="center">
+  <a href="https://fruitylemonade.github.io/cdj-350-mods/"><b>Open the patcher</b></a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/FruityLemonade/cdj-350-mods/issues">Issues</a>
+</p>
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-zoom-still.webp">
+    <img src="web/clip-zoom.webp" alt="Deck display with a waveform under the track title, zooming out from 2.6 to 5 and 10 seconds and back in, past a break in the track" width="400">
+  </picture>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-key-still.webp">
+    <img src="web/clip-key.webp" alt="Deck display with the exact BPM and the key under the title. As the tempo goes up, 7A becomes 2A" width="400">
+  </picture>
 </p>
 
-CDJ-350 during USB playback in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator).
+Left: the scrolling waveform. Right: exact BPM and key, following the tempo slider. All pictures here come from the [emulator](https://github.com/FruityLemonade/cdj-850-emulator).
 
-## Quick start: build an update in the browser
+> [!WARNING]
+> The main risk of custom firmware is a crash during playback. If anything goes wrong, you can install Pioneer's original update again, so keep that file. Overall, the risk is similar to any firmware update. The mods the Experimental build adds have only run in the emulator, not on a real CDJ-350. Try a new build at home before you play out with it.
 
-1. Get the CDJ-350 v1.14 update from [AlphaTheta's firmware downloads](https://pioneer-support.zendesk.com/hc/en-us/articles/11949537649305-Firmware) and extract `C350MAIN.UPD`.
-2. Choose the **Standard build** (tested on a real deck) or the **Experimental build** (adds the newer ports below, which have only run in the emulator).
-3. Add the original file. The patcher checks the official SHA-256 and works on your copy in the browser.
-4. Patch it, download the new `C350MAIN.UPD` and install it. The page shows how, and gives you a cheat sheet with the buttons.
+**On this page:** [Builds](#builds) · [Install](#install) · [Mods](#mods) · [USBdjLink](#play-from-a-computer-usbdjlink) · [Back to stock](#going-back-to-stock-firmware) · [Feedback](#feedback) · [Development](#development) · [Related projects](#related-projects)
 
-The update carries the number of its build, now `1.42` for Standard and `1.43` for Experimental (see [CHANGELOG.md](CHANGELOG.md)). The deck skips an update with the number it already runs.
+## Builds
 
-Keep the original update and use the [official CDJ-350 update guide](https://downloads.support.alphatheta.com/firmwares/dj-players/CDJ-350/CDJ-350_update_guide_en.pdf) for the deck's update procedure.
-
-## Available builds
-
-### Standard build (hardware tested)
-
-All of these have been tested on a real CDJ-350 (note: since 1.22 the Standard build routes `info_order`'s rotary through the shared `c350_info` helper and uses the updated shared FLAC code, 1.24 fixes `SORT` in a reopened list, and 1.26 adds the scrolling waveform, loop resize and improved playback mods, tested on a real CDJ-350, plus fixes for the wrong song after `SORT`, the first track loaded after switching on with `SORT` on BPM or KEY, and hand-set loops that slipped off the beat; these fixes have only run in the emulator and unit tests; so has the change in 1.42 that marks a track as played after 60 seconds instead of 20):
-
-- **USB FLAC playback**: stereo 16- or 24-bit FLAC at 44.1 or 48 kHz (the Experimental build adds 88.2 and 96 kHz).
-- **Quantized loops**: snap loop points (and CUE while paused) to the rekordbox grid and wrap on audio blocks to prevent drift (including grids whose tempo changes inside the loop). In `UTILITY`, use `QUANTIZE` to switch the mod on or off and `Q SIZE` to select 1, 1/2 or 1/4 beat. The settings are saved.
-- **Scrolling waveform**: a 65×7 dot-bar waveform scrolls across row 2 under the track title, drawn from rekordbox's detailed waveform when the track has one and from the buffered audio otherwise. A line over the whole height is the playhead. Turn the INFO rotary clockwise past the phase meter to cycle **close** (2.6 s) → **mid** (5.2 s) → **medium** (10.4 s) and back.
-- **Loop resize**: while a USB loop plays, `LOOP DIVIDE -` / `+` halves or doubles the active loop (rekordbox grid aware, `1/16` beat up to `32` beats, or frame halving/doubling off grid) without resetting to Loop-In when the playhead is before the new out. The new length, such as `LOOP 8`, takes the place of the title for 1.5 seconds.
-- **INFO track details**: the INFO rotary shows `Title - Artist`, the actual BPM with two decimals and the Camelot key (such as `128.23 8A`), and `RATING ****` for rekordbox USB tracks.
-- **Played markers and track sort**: tracks played for over 60 seconds get a `*` in the USB browser, and `TRACK` lists by BPM or key (`UTILITY` > `SORT`: DEFAULT / BPM / KEY, saved).
-- **BPM up to 999**: beat grids above 180 BPM keep their real tempo instead of `180.0`, and the `BPM LOCK` master BPM goes up to 999.
-- **Improved playback performance**: USB playback leaves the processor less to do, with the same sound:
-  - **`wav_swap_half`**: halves the USB WAV byte-swap loop to the decoded halfwords only.
-  - **`wav_one_pass`**: decodes WAV in one pass instead of copying and then byte-swapping.
-  - **`cached_decode_buf`**: uses the cached alias of the USB decode buffer (`0x0DFE0000`) instead of uncached SDRAM (`0x2DFE0000`).
-  - **`pcm_zero_copy`**: skips the staging buffer copy at 44.1 kHz.
-
-### Experimental build (emulator tested only)
-
-Includes everything in **Standard build** plus mods that have not yet been tested on a real CDJ-350:
-
-- **BPM and key in track lists**: with `SORT` on BPM or KEY, USB track lists show that value before each title (`128 Title`, `8A Title`). With two decks on USBdjLink, `=` marks the tracks whose key mixes with the master deck's on the Camelot wheel (needs USBdjLink 0.4.1). Played tracks get a filled star instead of `*`, and KEY sorts around the Camelot wheel. The marks go by the key you hear, so with Master Tempo off the tempo counts.
-- **Cue points on the knob**: hold `BPM LOCK` and turn the rotary selector to choose one of the track's rekordbox cues (up to 8, hot cues first), then push it to play from there. With `QUANTIZE` on, a playing track jumps on the next beat. See the [mod README](mods/cue_points/README.md).
-- **exFAT USB sticks**: mount, browse, rekordbox database, playback, and saving settings on exFAT drives, including sticks with clusters over 64 KB (service-mode firmware updates still require FAT32). Includes the operand-cache freeze fix verified on a real CDJ-850; neither the fix nor >64 KB clusters have been tested on a real CDJ-350 yet.
-- **[USBdjLink](https://github.com/FruityLemonade/USBdjLink) (core)**: hold `USB` + `PC` to mount a computer's rekordbox export over the rear USB-B port with a 2-row FL drive list. `USB` + `PC` again, or holding `USB`, leaves the link. Hold `USB STOP` for 1.5 seconds to eject the drive (Linux bridge only). Needs USBdjLink 0.4.1 or newer.
-- **Tempo and Beat Sync**: with two decks on USBdjLink, `BPM LOCK` + `TEMPO RANGE` turns sync on and off, `BPM LOCK` + `MASTER TEMPO` makes the deck the sync master (its `PC` lamp lights), and the phase meter page shows both decks' beats. `LOCK` is lit in Beat Sync and flashes in Tempo Sync. `BPM LOCK` alone is stock, except while sync is on, when it does nothing. Both decks need this build.
-- **Shared played marks and History**: decks on USBdjLink share their played marks (after 60 seconds) and one History playlist. Turning sync on picks the smallest tempo range that reaches the master's tempo and widens it when needed, and nudging the jog on the master deck switches its followers to Tempo Sync. The CDJ-350 has no memory cue keys, so cue edits stay on CDJ-850s. Needs USBdjLink 0.4.1 and this build on both decks.
-- **Stacked waveforms**: on the USB link, one click past the phase meter puts the other deck's waveform (top row, peaks down) above this deck's (bottom row, peaks up), over 2.6 s. Without a waveform from the other deck, its beats hang from the top instead. Needs USBdjLink 0.4.1 or newer.
-- **WIDE tempo on USB**: `TEMPO` cycles `±6%` → `±10%` → `±16%` → `WIDE` (`±100%`) on USB tracks using the CD step table and overflow-safe pitch multiplier.
-- **Beat Jump & Loop Move**: hold `BPM LOCK` + `SEARCH +` / `-` to jump forward/back by `N` beats on the rekordbox grid (or move an active loop), keeping position inside the beat. Hold `BPM LOCK` + `LOOP DIVIDE +` / `-` (or use `UTILITY` > `JUMP SIZE`) to pick `1 / 2 / 4 / 8 / 16 / 32` beats. A plain `BPM LOCK` tap still toggles BPM Lock. A message such as `BJUMP +4` takes the place of the title for 1.5 seconds.
-- **Quick quantize**: `BPM LOCK` + `LOOP IN` turns quantize off and on again. Not saved, and `QUANTIZE` has to be `ON` in `UTILITY`.
-- **No leftover loops**: `RELOOP` no longer starts the previous track's loop after you load a track from the list.
-- **96 / 88.2 kHz WAV, AIFF and FLAC playback**: halfband decimation by 2 before the stock path to 44.1 kHz, plus browser tag reading for rates from 48 kHz up.
-- **Version display**: `UTILITY` > `Ver` shows `V<custom> (1.14)`.
-
-To reach the new `UTILITY` items, hold `DISPLAY/UTILITY` and turn past `Ver`.
-
-### Going back to stock
-
-Install Pioneer's original v1.14 `C350MAIN.UPD` the same way. There is nothing to patch or relabel.
-
-## Related projects
-
-All four live under [github.com/FruityLemonade](https://github.com/FruityLemonade).
-
-| Project | What it is |
+| Build | What you get |
 |---|---|
-| [cdj-850-mods](https://github.com/FruityLemonade/cdj-850-mods) | Mod sources for the CDJ-850 and the [CDJ-850 browser patcher](https://fruitylemonade.github.io/cdj-850-mods/). |
-| [cdj-350-mods](https://github.com/FruityLemonade/cdj-350-mods) | This project: the CDJ-350 mods and their browser patcher. |
-| [cdj-850-emulator](https://github.com/FruityLemonade/cdj-850-emulator) | QEMU-based emulator of the CDJ-850, CDJ-350 and CDJ-400. It contains no mods and finds them via `CDJ_MODS` or `../cdj-850-mods`. |
-| [USBdjLink](https://github.com/FruityLemonade/USBdjLink) | A Rust app (`cdj850-bridge`) for macOS, Linux and Windows. With the `usbb_link` firmware mod, a CDJ-850 (or a CDJ-350 on the experimental build) connected by its rear USB-B port can browse and play rekordbox exports served by the computer. Experimental. |
+| **Standard** (1.42) | For playing out. Every mod in it has been tested on a real CDJ-350. |
+| **Experimental** (1.43) | Everything in the Standard build, plus newer mods that have only run in the emulator so far. |
+
+Some later changes to the Standard mods have only run in the emulator too: the fixes for sorting and for loops set by hand in 1.26, and the played mark after 60 seconds instead of 20 in 1.42. The [changelog](CHANGELOG.md) has the details.
+
+**Do you own a CDJ-350?** Trying the Experimental build and [telling us how it goes](https://github.com/FruityLemonade/cdj-350-mods/issues/new) is the biggest help right now.
+
+## Install
+
+The [patcher](https://fruitylemonade.github.io/cdj-350-mods/) guides you through four steps:
+
+1. **Choose a build.**
+2. **Add the original firmware:** the CDJ-350 **v1.14** update from [AlphaTheta's firmware downloads](https://pioneer-support.zendesk.com/hc/en-us/articles/11949537649305-Firmware), extracted to `C350MAIN.UPD`. The patcher checks that it's the unmodified file. It never leaves your computer.
+3. **Patch it** and download the new `C350MAIN.UPD`.
+4. **Install it.** Copy the file to the top level of a FAT32 USB stick. With the stick out, turn the deck on while holding **USB** and **RELOOP/EXIT** until the display shows **DOWNLOAD**, then insert the stick. When it shows **COMPLETE**, turn the deck off and on again. The [official update guide](https://downloads.support.alphatheta.com/firmwares/dj-players/CDJ-350/CDJ-350_update_guide_en.pdf) shows the same steps.
+
+To check, hold **DISPLAY/UTILITY** and turn to the version. It shows `Ver 1.42` for Standard and `V1.43 (1.14)` for Experimental.
+
+The update installs over stock, over the other build and over earlier releases. The deck skips an update with the number it already runs.
+
+## Mods
+
+Settings are in the **UTILITY** menu: hold **DISPLAY/UTILITY**, turn the rotary selector past the version, and press it to change a value. They are saved, except **JUMP SIZE**. The patcher page also makes a cheat sheet of all the buttons to print.
+
+### In both builds
+
+| Mod | What it does | On the deck |
+|---|---|---|
+| **[Quantized loops](mods/quant_loops/README.md)** | Loop points, and CUE while paused, snap to the rekordbox grid. Loops never drift, however long they run. | **UTILITY: QUANTIZE**, and **Q SIZE** for 1, 1/2 or 1/4 beat |
+| **[Loop resize](mods/loop_resize/README.md)** | Halves or doubles a playing USB loop, from 1/16 beat to 32 beats, on the grid when the track has one. | While a loop plays, **LOOP DIVIDE −** halves it and **+** doubles it. |
+| **[Scrolling waveform](mods/waveform/README.md)** | A waveform under the title, drawn from rekordbox's analysis when the track has one. The long line is the playhead. | In **INFO**, turn the rotary selector clockwise past the phase meter: 2.6, 5 or 10 seconds. |
+| **[Exact BPM and key](mods/info_order/README.md)** | BPM with two decimals and the Camelot key under the title, such as `128.23 8A`, and the rekordbox rating one turn away. With **MASTER TEMPO** off, the key follows the tempo. | In **INFO**, turn the rotary selector. |
+| **[Sort and played marks](mods/browse/README.md)** | Sorts USB track lists by BPM or key. Tracks you've played for 60 seconds get a `*`. | **UTILITY: SORT** for **DEFAULT**, **BPM** or **KEY** |
+| **[FLAC](mods/flac/README.md)** | Plays stereo FLAC from USB, 16 or 24 bit, at 44.1 or 48 kHz. | Load it like any other track. |
+| **[BPM up to 999](mods/bpm999/README.md)** | Raises the BPM limit from 180, for beat grids and **BPM LOCK**. | Nothing to do. |
+| **Lighter USB playback** | Leaves the processor less to do, with the same sound: [wav_swap_half](mods/wav_swap_half/README.md), [wav_one_pass](mods/wav_one_pass/README.md), [cached_decode_buf](mods/cached_decode_buf/README.md), [pcm_zero_copy](mods/pcm_zero_copy/README.md). | Nothing to do. |
+
+### Experimental only
+
+None of these has run on a real CDJ-350 yet.
+
+| Mod | What it does | On the deck |
+|---|---|---|
+| **[USB link](#play-from-a-computer-usbdjlink)** | Plays your computer's rekordbox library, and links two decks with Beat Sync and both waveforms on one display. | Press **USB** and **PC** together. |
+| **[Beat Jump](mods/beat_jump/README.md)** | Jumps 1 to 32 beats on the grid. In a loop, it moves the loop. | **BPM LOCK + SEARCH** jumps. **BPM LOCK + LOOP DIVIDE** or **UTILITY: JUMP SIZE** sets the size. |
+| **[Cue points on the knob](mods/cue_points/README.md)** | Plays from the track's rekordbox cues, up to 8, hot cues first. With **QUANTIZE** on, a playing track jumps on the next beat. | Hold **BPM LOCK**, turn the rotary selector to a cue and press it. |
+| **[BPM and key in track lists](mods/track_list/README.md)** | A list sorted by BPM or key shows that value before each title, such as `128 Title` or `8A Title`. Keys sort around the Camelot wheel, and played tracks get a star instead of `*`. With two decks linked, `=` marks tracks whose key mixes with the master's. | Set **SORT** to **BPM** or **KEY**. |
+| **[exFAT sticks](mods/exfat/README.md)** | Browses, plays from and saves to exFAT sticks. Clusters over 64 KB, common above 32 GB, haven't been tried on any real deck. | Insert the stick. Firmware updates still need FAT32. |
+| **[96 and 88.2 kHz files](mods/hires/README.md)** | Plays WAV, AIFF and FLAC files that stock refuses. With the highest combinations, such as 96 kHz at 24 bit, the buffer can run short, which you hear as a dropout. | Load it like any other track. |
+| **WIDE tempo** | ±100% tempo for USB tracks, as on CD. | **TEMPO RANGE** steps through ±6%, ±10%, ±16% and **WIDE**. |
+| **Quick quantize** | Turns quantize off and on again. Isn't saved. | **BPM LOCK + LOOP IN**, with **QUANTIZE** on in **UTILITY** |
+| **[No leftover loops](mods/loop_load_reset/README.md)** | **RELOOP/EXIT** no longer starts the previous track's loop on a new track. | Nothing to do. |
+
+A tap of **BPM LOCK** on its own works as on a stock deck, except while sync is on.
+
+Quantize, Beat Jump, cue points, sorting and the BPM and key display need USB tracks analysed in rekordbox.
+
+### See them on the display
+
+<table>
+  <tr>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-loop-still.webp">
+        <img src="web/clip-loop.webp" alt="Deck display showing LOOP 8, 4, 2 and 1 as a loop is doubled and then halved three times" width="280">
+      </picture><br>
+      <b>Loop resize.</b> LOOP DIVIDE + doubles the loop, − halves it.
+    </td>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-sort-still.webp">
+        <img src="web/clip-sort.webp" alt="Deck display with a track list, SORT changed to BPM in the UTILITY menu, and the same list in BPM order with a mark in front of the track that was played" width="280">
+      </picture><br>
+      <b>Sorted track lists.</b> Set SORT in UTILITY. The mark shows what you've played.
+    </td>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-jump-still.webp">
+        <img src="web/clip-jump.webp" alt="Deck display showing BJUMP +4 twice and BJUMP -4 while the waveform jumps ahead and back" width="280">
+      </picture><br>
+      <b>Beat Jump.</b> Skip ahead or back on the beat. Experimental build only.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-link-still.webp">
+        <img src="web/clip-link.webp" alt="Deck display listing two drives on the computer, then opening one, picking a track and playing it" width="280">
+      </picture><br>
+      <b>Your computer's library.</b> Pick a drive over USBdjLink, then browse and play. Experimental build only.
+    </td>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-sync-still.webp">
+        <img src="web/clip-sync.webp" alt="Deck display with the beats of two linked decks in two rows. LOCK lights up, the tempo changes from 124 to 128 BPM and the two rows line up" width="280">
+      </picture><br>
+      <b>Beat Sync.</b> Two linked decks: the tempo matches and the beats line up. Experimental build only.
+    </td>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-stacked-still.webp">
+        <img src="web/clip-stacked.webp" alt="Deck display with two scrolling waveforms. The other deck's hangs from the top row, this deck's stands on the bottom row, and their beats line up" width="280">
+      </picture><br>
+      <b>Stacked waveforms.</b> The linked deck on top, yours below. Experimental build only.
+    </td>
+  </tr>
+</table>
+
+Recorded in the emulator with demo tracks.
+
+## Play from a computer: USBdjLink
+
+The Experimental build includes the firmware half of [USBdjLink](https://github.com/FruityLemonade/USBdjLink). The other half is a small bridge app for macOS, Linux and Windows. Together they let the deck browse and play rekordbox exports on a computer through its rear **USB-B** port, as if a stick were plugged into the top. It has been tested on real CDJ-850s, but **on the CDJ-350 it has only run in the emulator**.
+
+1. Get USBdjLink 0.4.1 or later and start it on the computer: `cdj850-bridge link-usb` ([quick start](https://github.com/FruityLemonade/USBdjLink#quick-start)). Plug a rekordbox stick into the computer, or name an export folder or disk image.
+2. Connect the deck's rear USB-B port to the computer with a USB A-to-B cable.
+3. Press **USB** and **PC** together. The deck lists the computer's drives.
+4. Turn and press the rotary selector to open one. **BACK** at its top menu returns to the list. To leave the link, press **USB** and **PC** again or hold **USB**.
+5. With the bridge on Linux, such as a Raspberry Pi, hold **USB STOP** for 1.5 seconds before you pull a stick, and wait for `SAFE TO REMOVE` ([messages](https://github.com/FruityLemonade/USBdjLink#eject-a-stick)).
+
+### Two decks on one computer
+
+Install the Experimental build on both decks. They share played marks and one History playlist, and they can sync:
+
+| Press | What happens |
+|---|---|
+| **BPM LOCK + TEMPO RANGE** | Beat Sync on or off. The deck picks the smallest tempo range that reaches the master, and sync stays on for the next track. **LOCK** is lit in Beat Sync and flashes in Tempo Sync. |
+| Nudge the jog | Drops to Tempo Sync, which matches only the tempo. Nudging the master does the same to the decks that follow it. |
+| **BPM LOCK + MASTER TEMPO** | Makes a playing deck the master. Its **PC** key lights up. |
+| Rotary selector in **INFO** | The phase meter shows both decks' beats. One turn further, the other deck's waveform hangs above yours, and beats that match stand above each other. |
+
+The CDJ-350 has no memory cue keys, so you can't set or delete shared memory cues on it.
+
+## Going back to stock firmware
+
+Install Pioneer's original v1.14 `C350MAIN.UPD` the same way. It goes straight over a patched deck: there's nothing to patch or rename.
+
+## Feedback
+
+Found a bug or missing a feature? [Open an issue](https://github.com/FruityLemonade/cdj-350-mods/issues/new) and say what version the **UTILITY** menu shows, the file type and the USB stick. Reports from real decks help most, "works on my deck" included.
+
+## How the patcher works
+
+The browser checks the SHA-256 of your file to make sure it is the original v1.14 update. It then applies the patches to a copy and offers the result as a download. Your firmware is never uploaded. The patch engine is Python, run in a Web Worker with Pyodide.
 
 ## Development
 
 Want to help? [CONTRIBUTING.md](CONTRIBUTING.md) explains where things go and what a pull request needs.
+
+| Path | What's in it |
+|---|---|
+| `mods/` | One folder per mod, with its CDJ-350 patch in `cdj350/`, plus the patching framework, the loader and the shared payload code. Some mod READMEs also describe the CDJ-850 version |
+| `patcher.py`, `build.py`, `web/` | The browser patcher. The builds and the feature list the site shows are in `patcher.py` |
+| `tests/` | The tests, see [below](#tests) |
+| `counter/` | The [patch counter](#patch-counter) |
+| `vendor/` | Tools copied from the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). `python3 sync_vendor.py path/to/cdj-850-emulator` updates them, and `vendor/UPSTREAM` names the commit they came from |
+
+The mods started out in [cdj-850-mods](https://github.com/FruityLemonade/cdj-850-mods) and have been developed here on their own since December 2026. A fix there doesn't arrive here by itself: if it touches code both decks use, such as the exFAT and FLAC cores, port it by hand.
+
+The [CDJ-350 firmware notes](https://github.com/FruityLemonade/cdj-850-emulator/blob/main/docs/cdj350.md) describe the deck and how the mods hook into it.
 
 ### Build the site locally
 
@@ -89,20 +203,9 @@ python3 build.py
 python3 -m http.server --directory dist
 ```
 
-The build packages the two compiled mod payloads (Standard and Experimental) and the patch and validation tools. No firmware file is needed to build the site. The browser worker
-loads Pyodide for the patch engine.
+The build compiles the mods for both builds and packages them with the patch and validation tools. It needs no firmware file.
 
-The page has the same look as the [CDJ-850 patcher](https://github.com/FruityLemonade/cdj-850-mods/tree/main/web), with its own accent colour: `--lit` in `web/style.css`. The builds and the feature list it shows are in `patcher.py`.
-
-### Where things are
-
-- `mods/`: one folder per mod, with its CDJ-350 patch in `cdj350/`, plus the patching framework, the loader and the shared payload code. Some mod READMEs also describe the CDJ-850 version.
-- `vendor/`: tools copied from the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). `python3 sync_vendor.py path/to/cdj-850-emulator` updates them, and `vendor/UPSTREAM` names the commit they came from.
-- `tests/`: see below.
-
-The mods started out in [CDJ-850 Mods](https://github.com/FruityLemonade/cdj-850-mods) and are developed here on their own since December 2026. A fix there doesn't arrive here by itself: if it touches code both decks use, such as the exFAT and FLAC cores, port it by hand.
-
-The [CDJ-350 firmware notes](https://github.com/FruityLemonade/cdj-850-emulator/blob/main/docs/cdj350.md) cover the mod behavior and test status.
+The page has the same look as the [CDJ-850 patcher](https://github.com/FruityLemonade/cdj-850-mods/tree/main/web), with its own accent colour: `--lit` in `web/style.css`. The [site guide](https://github.com/FruityLemonade/cdj-850-mods/blob/main/docs/site-guide.md) there covers the wording for both pages.
 
 ### Tests
 
@@ -123,4 +226,16 @@ The page shows how many CDJ-350 and CDJ-850 firmwares the two patchers have made
 
 After a change in `counter/`, run `npx wrangler deploy --config counter/wrangler.toml` from the repository root with the Cloudflare account that runs the CDJ-850 counter. If the address ever changes, update it in `.github/workflows/pages.yml`, or set the GitHub Actions variable `PATCH_COUNTER_URL`.
 
-Derived from [CDJ-850 Mods](https://github.com/FruityLemonade/cdj-850-mods). Licensed under GPL-2.0-or-later.
+## Related projects
+
+| Project | What it is |
+|---|---|
+| [cdj-850-mods](https://github.com/FruityLemonade/cdj-850-mods) | The CDJ-850 mods and [their patcher](https://fruitylemonade.github.io/cdj-850-mods/), developed separately |
+| [USBdjLink](https://github.com/FruityLemonade/USBdjLink) | The computer app for the USB link |
+| [cdj-850-emulator](https://github.com/FruityLemonade/cdj-850-emulator) | Emulator for the CDJ-850, CDJ-350 and CDJ-400, where the mods are developed and tried out |
+
+## Credits and license
+
+Thanks to [irvingjrrr-debug](https://github.com/irvingjrrr-debug/cdjs-350-mod), who wrote the cue points mod, found and first fixed the bugs with sorting and loops, and whose code the BPM, key and key matches in the track lists build on.
+
+Derived from [CDJ-850 Mods](https://github.com/FruityLemonade/cdj-850-mods). Licensed under [GPL-2.0-or-later](LICENSE). The site's typeface, [Archivo](https://github.com/Omnibus-Type/Archivo), is under the SIL Open Font License (`web/archivo-LICENSE.txt`).
