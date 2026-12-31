@@ -76,7 +76,7 @@ FEATURES = (
         "name": "Link support",
         "card": "Play from your computer, and link two decks with Beat Sync",
         "mods": ("usbb_link",),
-        "what": "Play your computer's library over USB, and link decks with Tempo/Beat Sync, shared marks, History, Tag List, nudge and range fit.",
+        "what": "Play your computer's rekordbox library over USB, and link two decks with Tempo Sync, Beat Sync and shared played marks.",
         "note": "Needs USBdjLink 0.4.1; both decks need this build",
         "emulatorOnly": True,
     },
@@ -208,8 +208,8 @@ BUILDS = {
     },
     "experimental": {
         "title": "Experimental build",
-        "version": "1.40",
-        "versionLine": "V1.40 (1.14)",
+        "version": "1.42",
+        "versionLine": "V1.42 (1.14)",
         "badge": "Emulator tested only",
         "description": (
             "For trying what's next. Everything in the Standard build plus newer mods "

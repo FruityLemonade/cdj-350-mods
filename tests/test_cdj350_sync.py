@@ -758,3 +758,12 @@ def test_a_failed_read_asks_three_times_before_giving_up(payload):
     assert tq._s32(tq._call(payload, mem, "usbb_link_driver", vol, 1, 0, buf, stack=(1,))) == -8
     assert get("usbb_link_errors") == 3
     assert get("usbb_link_posts") == 0
+
+
+@pytest.mark.parametrize("menu, utility, root", [(1, 1, 1), (2, 1, 0), (4, 1, 0), (1, 2, 0)])
+def test_back_leaves_the_drive_only_from_its_first_menu(payload, menu, utility, root):
+    d = Deck(payload)
+    d.mem.add(0x0C998C80, struct.pack(">HHHH", 0, 0, menu, 1))   # the browser's menu level
+    d.mem.write(0x0C1CAF1A, bytes([utility]))                      # 1: UTILITY is closed
+    d.mem.write(0x0CD48BE1, b"\x01")                               # browsing
+    assert d.call("at_export_root") == root

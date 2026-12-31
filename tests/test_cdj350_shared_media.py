@@ -252,6 +252,42 @@ def test_metadata_poll_waits_for_a_busy_request_slot(p):
     assert m.u32(_sym(p, "next_handle")) == 0
 
 
+def _finish_requests(p, m, result=0):
+    """delay_ms as a computer that answers: the request is done, and an eject is allowed (2)."""
+    _stub(m, 0x0C0C2AF0, """
+        mov.l 1f,r1
+        mov #3,r0
+        mov.l r0,@r1
+        mov.l 2f,r1
+        mov.l 3f,r0
+        mov.l r0,@r1
+        mov.l 4f,r1
+        mov #2,r0
+        rts
+        mov.l r0,@r1
+        .align 2
+    1:  .long %#x
+    2:  .long %#x
+    3:  .long %#x
+    4:  .long %#x
+    """ % (_sym(p, "req"), _sym(p, "req") + 28, result, _sym(p, "eject_reply")))
+
+
+@pytest.mark.parametrize("plays", [0, 1, 3])
+def test_eject_sends_the_waiting_plays_first(p, plays):
+    m = _mem(p)
+    _reset(p, m, 1)
+    for name in ("host_ready", "usbb_link_drive", "eject_drive"):
+        m.put32(_sym(p, name), 1)
+    for track in range(plays):
+        _call(p, m, "usbb_record_history", 5, 40 + track, 3)
+    assert _call(p, m, "shared_media_pending") == (plays > 0)
+    _finish_requests(p, m)
+    assert _call(p, m, "eject_allowed") == 1
+    assert _call(p, m, "shared_media_pending") == 0
+    assert m.u32(_sym(p, "next_handle")) == 1 + plays      # the question, then one per play
+
+
 # ---- browse integration ----
 
 @needs_toolchain
@@ -291,6 +327,34 @@ def test_shared_played_revision_changes_track_cache_key():
     key = tb._request(pk, m, 1, request=0x1004)
     assert key != base and (key & 0x3) == (base & 0x3)
     assert ((key >> 8) & 0xFFF) == ((base >> 8) & 0xFFF)
+
+
+@needs_toolchain
+def test_an_open_list_is_drawn_again_for_a_shared_played_mark():
+    pk = payloadbuild.build(["browse", "usbb_link"], "cdj350")
+    m = tb._mem(pk)
+    m.add(0x0F000000, bytes(0x8000))
+    _reset(pk, m, 1)
+    tb._call(pk, m, "browse_mount_export", 3)
+    m.put32(_sym(pk, "open_results"), 1)
+    _stub(m, 0x0C0C62F8, "rts\n mov #0,r0\n")             # the pitch: the fader at 0
+    m.add(0x0CD2D000, bytes(0x1000))                      # tick clock
+    m.add(0x0CD48BE0, bytes(4))                           # the screen: playback
+    m.add(0x0C0D6460, _sym(pk, "usbb_tempo_pitch").to_bytes(4, "big"))
+    redraws = lambda: tb._calls(m, 11)
+    tb._call(pk, m, "browse_key_tick")
+    assert redraws() == 0
+    m.put32(_sym(pk, "played_revision"), 1)
+    tb._call(pk, m, "browse_key_tick")                    # behind the playback screen
+    assert redraws() == 0
+    m.write(0x0CD48BE1, b"\x01")
+    m.put32(0x0C9998F0, 2)                                # the browser waits for a reply
+    tb._call(pk, m, "browse_key_tick")
+    assert redraws() == 0
+    m.put32(0x0C9998F0, 4)
+    tb._call(pk, m, "browse_key_tick")
+    tb._call(pk, m, "browse_key_tick")
+    assert redraws() == 1
 
 
 # ---- static hooks ----

@@ -4,7 +4,8 @@
 Ports the SH7263 USB-B function-mode link, MSC mount/unmount flow, USB+PC
 entry, the 2-row FL drive list, and two-deck Tempo and Beat Sync with BPM LOCK
 as the shift button (+ TEMPO RANGE sync, + MASTER TEMPO master), and eject with
-USB STOP. Shared metadata (cues, History, Tag List) is not ported.
+USB STOP. Played marks and History are shared. The
+CDJ-350 has no keys for memory cues or a Tag List.
 """
 from sigpatch import Anchor, PoolRedirect
 

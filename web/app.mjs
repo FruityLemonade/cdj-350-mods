@@ -330,9 +330,10 @@ function cheatSheetGroups(option) {
       resize,
       ["lock + loopIn", "Quantize on or off", "Isn't saved. QUANTIZE has to be ON in UTILITY."],
     ]],
-    ["Beat Jump", [
+    ["Beat Jump and cue points", [
       ["lock + searchBack / searchNext", "Jump back or ahead", "In a loop, the whole loop moves."],
       ["lock + divideMinus / dividePlus", "Set the jump size", "1 to 32 beats."],
+      ["lock + knob", "Play from a cue point", "Turn to pick a rekordbox cue, push to play from it."],
     ]],
   ];
 }

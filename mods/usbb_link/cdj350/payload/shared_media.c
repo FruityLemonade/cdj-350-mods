@@ -215,6 +215,11 @@ void shared_media_received(void)
     c350_irq_restore(sr);
 }
 
+int shared_media_pending(void)
+{
+    return enabled && head != tail;
+}
+
 static u32 current_track(void)
 {
     const volatile u16 *src;

@@ -60,6 +60,7 @@
 #define STOCK_TRACK_QUERY   C350_FN(0x0C073C68, u32, (u32, u32, u32, u32, u32, u32))
 #define STOCK_MEMCMP        C350_FN(0x0C0FA384, int, (const void *, const void *, u32))
 #define STOCK_BROWSE_REDRAW C350_FN(0x0C036902, void, (void))  /* display side: cmd 3 / 0, current level */
+#define BROWSE_VIEW         C350_U8(0x0CD48BE1)                 /* 1 = browsing, 0 = playback screen */
 #define BROWSE_UI_STATE     C350_U32(0x0C9998F0)                /* 4 idle, 2 waiting for a reply */
 #define STOCK_CURSOR_NEXT   C350_FN(0x0C107712, u32, (u32, u32 *))
 #define STOCK_ROW_COLUMN    C350_FN(0x0C107786, u32 *, (u32, u32, u8 *))
@@ -854,21 +855,32 @@ u32 browse_track_key(int track)
     return id && known_id == id ? heard_key(known_rank, shown_pitch) : 0;
 }
 
-/* The marks of the open list changed: have the browser ask for its rows
+/* The marks of the open list changed, or a deck on the USB link marked a track
+ * as played: have the browser ask for its rows
  * again. From the shared state tick (common/c350_tick.c). */
 void browse_key_tick(void)
 {
     static struct key_marks shown;
     struct key_marks now;
+    static u32 shown_revision;
+    u32 revision = shown_revision;
+    int outdated;
+
+    /* Rows asked for behind the playback screen don't reach the list. */
+    if (usbb_shared_played_revision && BROWSE_VIEW == 1)
+        revision = usbb_shared_played_revision();
 
     shown_pitch = c350_effective_pitch();
     now = marks_now();
-    if (!browse_on || !marks_outdated(&shown, &now))
+    outdated = marks_outdated(&shown, &now);
+    if (!browse_on || (!outdated && revision == shown_revision))
         return;
     if (!export_mounted || !open_results) {
         shown = now;                    /* the next list is made with them */
+        shown_revision = revision;
     } else if (BROWSE_UI_STATE == 4) {
         shown = now;
+        shown_revision = revision;
         STOCK_BROWSE_REDRAW();
     }
 }

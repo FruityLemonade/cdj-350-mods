@@ -4,16 +4,24 @@ Each release publishes two CDJ-350 firmware builds from the browser patcher:
 - **Standard** — mods tested on a real CDJ-350 (for playing out).
 - **Experimental** — everything in Standard plus newer ports that have only been tested in the emulator (or, where noted, fixed on a real CDJ-850).
 
-## Standard 1.39 / Experimental 1.40 — not released
+## Standard 1.39 / Experimental 1.42 — not released
 
 Nothing new here has run on a real CDJ-350 yet, only in the emulator.
 
-### Standard 1.39 & Experimental 1.40
+### Standard 1.39 & Experimental 1.42
 - **Played marks after 60 seconds (`browse`)**: the CDJ-350's played marker now appears after 60 seconds of playback instead of 20, matching the CDJ-850. This applies to both builds because `browse` is in Standard.
 
-### Experimental 1.40
-- **USBdjLink shared metadata (`usbb_link`)**: linked decks share played marks, History and Tag List. A deck that mounts the bridge's History no longer creates a second HISTORY playlist, and each play is reported to the bridge. The CDJ-350 has no memory-cue keys and its stock firmware has no cue-edit call sites, so cue edits are not hooked here; the bridge still serves the shared cue files. Needs USBdjLink 0.4.1 and this build on both decks. Emulator tested only.
+### Experimental 1.42
+- **USBdjLink shared metadata (`usbb_link`)**: linked decks share played marks and History. A mark from another deck shows up in a list that is already open. Ejecting the drive first sends the plays that still wait. A deck that mounts the bridge's History no longer creates a second HISTORY playlist, and each play is reported to the bridge. The CDJ-350 has no memory-cue keys and its stock firmware has no cue-edit call sites, so cue edits are not hooked here; the bridge still serves the shared cue files. Needs USBdjLink 0.4.1 and this build on both decks. Emulator tested only.
 - **Nudge and tempo-range sync (`usbb_link`)**: hello advertises capability bit 64 and the deck accepts the 28-byte beat-control packet. A master jog rim nudge drops Beat Sync followers to Tempo Sync. Turning sync on selects the smallest tempo range that reaches the master (6 / 10 / 16 / WIDE) and only grows it while following. The stock TEMPO range leaf's scale word (`0x0CD4853C`) is updated with the range and WIDE flag. Emulator tested only.
+
+## Experimental 1.41 — not released
+
+Standard stays at 1.26. This has only run in the emulator, not on a real CDJ-350. The numbers from 1.28 to 1.40 were used for test builds.
+
+### Experimental 1.41
+- **`BACK` on the USB link (`usbb_link`)**: `BACK` in any list disconnected the computer's drive and stopped the track that was playing. It now goes up one menu, and only leaves the drive from its first menu.
+- **Picking a drive again (`usbb_link`)**: after you left a drive, picking one from the list showed `NO DISC`. It now opens.
 
 ## Standard 1.37 / Experimental 1.38 — not released
 
