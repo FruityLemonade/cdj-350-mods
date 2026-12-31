@@ -274,7 +274,8 @@ static void renew_copy(u32 cache, u32 selection, u32 request, volatile u32 *argu
     if (copy_order[player] == order)
         return;
     copy_order[player] = order;
-    copies_renewed++;
+    if (C350_BROWSE_KNOWN_TRACKS)       /* no known tracks yet: nothing to forget before the first load */
+        copies_renewed++;
     copy = PLAYER_COPY(cache, player);
     if (copy && !(copy & 3u))
         RESULTS_REQUEST(copy) = 0;

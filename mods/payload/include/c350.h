@@ -70,6 +70,9 @@ static inline s32 c350_effective_pitch(void)
 #define c350_track_artist       C350_FN(0x0C06C3DC, u32, (int track))
 #define c350_track_album        C350_FN(0x0C06C3F8, u32, (int track))
 
+/* ---- USB browser ---- */
+#define C350_BROWSE_KNOWN_TRACKS C350_U32(0x0C998ED8)  /* first of the tracks known by row number; 0 none */
+
 /* ---- INFO view (track view, rotary pages of row 2) ---- */
 #define C350_INFO_PAGE          C350_U8(0x0CD48BE2)  /* 0 artist, 1 album, 2 phase meter */
 #define c350_info_page_scroll   C350_FN(0x0C0D664A, void, (u32 dir, u32 steps))
