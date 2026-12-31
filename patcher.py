@@ -188,8 +188,8 @@ BUILDS = {
     },
     "experimental": {
         "title": "Experimental build",
-        "version": "1.27",
-        "versionLine": "V1.27 (1.14)",
+        "version": "1.41",
+        "versionLine": "V1.41 (1.14)",
         "badge": "Emulator tested only",
         "description": (
             "For trying what's next. Everything in the Standard build plus newer mods "
