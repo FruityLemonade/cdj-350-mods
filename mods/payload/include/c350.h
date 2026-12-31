@@ -43,6 +43,7 @@ typedef signed int s32;
 #define C350_BPM_BASE_TENTHS    C350_U16(0x0C9B8E24) /* 1280 = 128.0 BPM */
 #define C350_PITCH              C350_S16(0x0CD4853E) /* 1/100 %: fader top on +-10 = 1000 [emu] */
 #define C350_PITCH_WIDE         C350_U8(0x0CD4853A)  /* 1 = WIDE */
+#define C350_PITCH_SCALE        C350_U16(0x0CD4853C) /* 300=+-6, 200=+-10/WIDE, 320=+-16 (stock 0x0C0D668C) */
 #define C350_TEMPO_RANGE        C350_U8(0x0CD48BC5)  /* 1 6%, 2 10%, 3 16%, 4 WIDE */
 #define C350_DSP_TARGET_SPEED   C350_U32(0x0CD48468) /* 0x080000 = 1.0x */
 #define C350_SPEED_SUBSTATE     C350_U8(0x0CD48581)  /* 0 = normal play, non-zero = scratch/brake/ramp */
@@ -154,6 +155,24 @@ static inline s32 c350_effective_pitch(void)
 #define C350_LOOP_D1C0          C350_U32(0x0CD48574)
 #define C350_CUE_TRACK          C350_U16(0x0CD48D5A)
 #define C350_TRACKLEN(slot)     C350_U32(0x0CD3D7E0 + ((slot) & 3u) * 0x33Cu)
+
+/* ---- USBdjLink shared metadata (shared_media.c) ----
+ * DB record path to ANLZ0000.* is +0x2FC (wave_ext.c); the cue-list tag offsets
+ * on the 850 are +0x3C8. The History playlist table is db+0x27E8+medium*4.
+ * Stock functions are pattern-matched against CDJ-850 MAIN 1.13 (the 350 has
+ * no Ghidra function entry for them); the Tag context is the browse context
+ * pointer at 0xC991F54, whose handles start at +0x2BB8 (as on the 850). */
+#define C350_DB_RECORD_ANLZ_PATH  0x2FCu
+#define C350_DB_HISTORY_PLAYLISTS 0x27E8u
+#define C350_TAG_CLIENT         C350_FN(0x0C02091E, u32, (u32, u32, u32, u32))
+#define C350_TAG_CONTEXT_PTR    0x0C991F54u
+#define C350_TAG_CONTEXT        C350_U32(C350_TAG_CONTEXT_PTR)
+#define C350_TAG_HANDLES_OFFSET 0x2BB8u
+#define C350_TAG_VIEWS          7u
+#define C350_TAG_REFRESH        C350_FN(0x0C02A92A, u32, (u32))
+#define C350_FN_CREATE_HISTORY  C350_FN(0x0C04C8D0, u32, (u32, u32))
+#define C350_FN_RECORD_HISTORY  C350_FN(0x0C07CB96, u32, (u32, u32, u32))
+#define C350_FN_PREPARE_TOGGLE  C350_FN(0x0C07B19C, u32, (u32, u32, u32, u32))
 
 /* ---- Beat grid ---- */
 #define C350_GRID_CTX           0x0C9B8F34

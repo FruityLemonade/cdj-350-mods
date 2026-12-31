@@ -37,13 +37,15 @@
 #include "beat_clock.h"
 #include "tempo_sync.h"
 #include "peer_wave.h"
+#include "shared_media.h"
 
 enum {
     SECTOR = 512, LETTER = 'C', MODE_HOST = 1, MODE_FUNCTION = 2,
     TIMEOUT_MS = 5000, READ_TRIES = 3, READ_RETRY_MS = 20, HOLD_MS = 900, RELEASE_MS = 60,
     MAX_DRIVES = 8, NAME_UNITS = 32,
     DRIVE_BYTES = 4 + NAME_UNITS * 2, LIST_BYTES = 4 + MAX_DRIVES * DRIVE_BYTES,
-    COMPUTER_DRIVE = 1, LIVE_LIST = 1, CAN_EJECT = 4, PEER_WAVEFORM = 8,
+    COMPUTER_DRIVE = 1, LIVE_LIST = 1, SHARE_METADATA = 2, CAN_EJECT = 4,
+    PEER_WAVEFORM = 8,
     /* Stock USB STOP takes about this long on a USB-A stick. */
     EJECT_HOLD_MS = 1500, EJECT_WAIT_MS = 30000, EJECT_POLL_MS = 100, EJECT_POLLS = 10,
     NOTICE_MS = 3000, SAFE_NOTICE_MS = 10000,
@@ -100,9 +102,7 @@ enum { MOUNTED, OFF, SWITCHING, LIST, MOUNTING, DETACHING, EXITING, SWITCH_VIA_H
 
 /* CDJ-350 stub hooks for features omitted on this core port */
 #define C350_UI_FLAG_USBB_LINK_OFF 0u
-#define C350_UI_FLAG_SHARE_METADATA 0u
 #define STOCK_CONFIG        ((const u8 *)0x0C1CAAFCu)
-static inline void shared_media_reset(int on) { (void)on; }
 static inline unsigned panel_encode_ascii(const u16 *src, u8 *dst, unsigned n)
 {
     unsigned i;
@@ -220,6 +220,8 @@ static u32 key_seen_ms[3], key_down_ms[3];
 static u32 list_retry;
 static unsigned peer_waveform;               /* the bridge passes waveforms on */
 static volatile unsigned live_list;
+static u8 share_metadata;
+static u32 metadata_retry;
 static volatile unsigned reopen_browse;
 static volatile u32 mount_error_until;
 struct drive_row {
@@ -1206,6 +1208,27 @@ static unsigned list_source(unsigned i)
     return entry[1] | (unsigned)entry[2] << 8;
 }
 
+static void __attribute__((noinline, used)) set_list_flags(u8 flags)
+{
+    live_list = flags & LIVE_LIST;
+    share_metadata = flags & SHARE_METADATA;
+    can_eject = flags & CAN_EJECT;
+    peer_waveform = flags & PEER_WAVEFORM;
+}
+
+static void __attribute__((noinline, used)) poll_shared_media(void)
+{
+    u32 cursor;
+    u8 *packet;
+
+    if (req.state != IDLE || (s32)(C350_TICK_MS - metadata_retry) < 0)
+        return;
+    metadata_retry = C350_TICK_MS + 500;
+    packet = shared_media_prepare(&cursor);
+    if (packet && !xfer(EXCHANGE_METADATA, usbb_link_drive, cursor, packet, SHARED_MEDIA_BYTES))
+        shared_media_received();
+}
+
 /* A legacy host uses zero in both reserved bytes. A live host advertises
  * refresh support on that same first query, including when its list is empty. */
 static int fetch_drives(void)
@@ -1220,9 +1243,7 @@ static int fetch_drives(void)
     for (i = 0; i < count; i++)
         if (wire_list[4 + i * DRIVE_BYTES] != COMPUTER_DRIVE || !list_source(i))
             return -1;
-    live_list = wire_list[1] & LIVE_LIST;
-    can_eject = wire_list[1] & CAN_EJECT;
-    peer_waveform = wire_list[1] & PEER_WAVEFORM;
+    set_list_flags(wire_list[1]);
     return count;
 }
 
@@ -1342,6 +1363,8 @@ void *usbb_link_poll(int idx)
         if (!C350_USB_MOUNTED && host_ready && !want_exit && !lost_host) {
             usbb_link_mount_error = mount();
             if (!usbb_link_mount_error) {
+                shared_media_reset(share_metadata);
+                metadata_retry = C350_TICK_MS;
                 usbb_link_status = MOUNTED;
                 break;
             }
@@ -1387,6 +1410,8 @@ void *usbb_link_poll(int idx)
                 eject_deadline = C350_TICK_MS + EJECT_WAIT_MS;
                 usbb_link_status = EJECTING;
             }
+        } else if (share_metadata) {
+            poll_shared_media();
         }
         break;
     case EJECTING:
@@ -1437,6 +1462,7 @@ static void start_link(void)
 {
     list_retry = C350_TICK_MS;
     live_list = 0;
+    share_metadata = 0;
     can_eject = 0;
     eject_drive = 0;
     notice = 0;
@@ -1583,6 +1609,7 @@ void usbb_link_tick(void)
     if (usbb_link_status == MOUNTED) {
         /* Resolve queued Play before a lost reference can clear sync state. */
         usbb_quantized_play_tick(host_ready && !lost_host && !want_exit);
+        shared_media_tick();
         if (now - phase_local_at >= 10u) {
             reference = usbb_tempo_reference(&peer);
             usbb_tempo_tick(1, reference, peer);

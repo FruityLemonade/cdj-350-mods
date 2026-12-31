@@ -24,6 +24,7 @@ TICK, TRACK, AUDIO = 0x0CD2DCC0, 0x0C7E4D38, 0x0C7E4ED7
 W7, W8, JOG = 0x0CD484A2, 0x0CD484A4, 0x0CD4849C              # panel words
 K0, K1, K2 = 0x0CD48508, 0x0CD4850A, 0x0CD4850C
 TEMPO_RANGE, FADER, LOCK_ACTIVE, LOCK_EDIT = 0x0CD48BC5, 0x0CD4853E, 0x0CD4843C, 0x0CD4843D
+PITCH_WIDE, PITCH_SCALE = 0x0CD4853A, 0x0CD4853C
 PITCH_WORD, BPM_LOCK_CMD = 0x0C0D6460, 0x0C0C62F8
 READ_INDEX, READ_PTR = 0x0C7E4D10, 0x0C7E4D24
 RING, SECTOR, BLOCK = 0x0C1D7710, 0x930, 0x150
@@ -391,7 +392,7 @@ def test_a_track_that_cannot_sync_waits_and_the_next_one_can(deck, why):
     deck.track(2)
     deck.run(GRANTED | BPM, 500)
     grid = deck.mem.read(tq.GRID_CTX + 0x74, 4)
-    far = 160 * 25 if why == "range" else BPM
+    far = 260 * 25 if why == "range" else BPM       # past WIDE (+100 %)
     if why == "grid":
         deck.mem.write(tq.GRID_CTX + 0x74, bytes(4))
         deck.mem.write(tq.BASE_TENTHS, b"\0\0")
@@ -409,6 +410,41 @@ def test_a_track_that_cannot_sync_waits_and_the_next_one_can(deck, why):
     deck.cue()
     deck.run(GRANTED | BPM, 50)
     assert deck.state == FOLLOWING
+
+
+def test_sync_on_picks_smallest_range_to_reach_master(deck):
+    deck.sync()
+    deck.run(GRANTED | (138 * 25), 50)                    # 128 -> 138 BPM: +7.8 %
+    assert deck.state == FOLLOWING
+    assert deck.mem.read(TEMPO_RANGE, 1) == b"\x02"       # +-10 %
+    assert deck.mem.read(PITCH_WIDE, 1) == b"\x00"
+    assert int.from_bytes(deck.mem.read(PITCH_SCALE, 2), "big") == 200
+    assert deck.pitch() == 781
+
+
+def test_range_grows_only_when_master_leaves_it(deck):
+    deck.sync()
+    deck.run(GRANTED | (138 * 25), 50)
+    assert deck.mem.read(TEMPO_RANGE, 1) == b"\x02"
+    deck.run(GRANTED | (146 * 25), 50)                    # +14.1 %: +-16 %
+    assert deck.mem.read(TEMPO_RANGE, 1) == b"\x03"
+    assert int.from_bytes(deck.mem.read(PITCH_SCALE, 2), "big") == 320
+    deck.run(GRANTED | (130 * 25), 50)                    # back inside: stays at 16 %
+    assert deck.mem.read(TEMPO_RANGE, 1) == b"\x03"
+    assert deck.pitch() == PITCH
+    deck.run(GRANTED | (250 * 25), 50)                    # +95 %: WIDE
+    assert deck.state == FOLLOWING
+    assert deck.mem.read(TEMPO_RANGE, 1) == b"\x04"
+    assert deck.mem.read(PITCH_WIDE, 1) == b"\x01"
+    assert int.from_bytes(deck.mem.read(PITCH_SCALE, 2), "big") == 200
+
+
+def test_master_beyond_wide_does_not_sync(deck):
+    follow(deck)
+    deck.run(GRANTED | (260 * 25), 50)                    # +103 %: out of range
+    assert deck.state != FOLLOWING
+    assert deck.state in (ARMED, PICKUP)
+    assert deck.mem.read(TEMPO_RANGE, 1) == b"\x01"
 
 
 def test_sync_comes_back_after_the_link_dropped(deck):
