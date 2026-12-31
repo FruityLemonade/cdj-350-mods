@@ -22,9 +22,12 @@ indefinitely and tracked separately. Controls stay as decided:
 2. **Sync protocol parity** — announce capability bit 64 and handle the 28-byte beat-control
    packet so a master jog nudge drops playing Beat Sync followers to Tempo Sync; turning sync
    on selects the smallest tempo range that reaches the master.
-3. Keep all existing CDJ-350 link behaviour: drive selection, eject, two-deck Tempo/Beat Sync,
-   quantized play, key exchange for `track_list`, stacked waveforms (`peer_wave`), and the
-   existing phase meter/display text.
+3. **Played-mark timer** — change the CDJ-350's played mark from 20 seconds to the CDJ-850's
+   60 seconds (`PLAYED_MS` in `mods/browse/cdj350/payload/browse.c`), with matching tests,
+   README/feature text and change notes. This affects the Standard build's `browse` mod too.
+4. Keep all existing CDJ-350 link behaviour: drive selection, eject, two-deck Tempo/Beat Sync,
+   quantized play, stacked waveforms (`peer_wave`), and the existing phase meter/display text
+   (plus the key exchange when the base branch includes `track_list`).
 
 ## Non-goals
 
@@ -81,10 +84,12 @@ single shared-History changes (`usbb_create_history`, `mounted_history`, respons
   exchange. Keep existing 350-specific key exchange and waveform upload bits/flags.
 - Browse integration in `mods/browse/cdj350/payload/browse.c`: mirror the CDJ-850 weak hooks
   (`usbb_shared_mark_played`, `usbb_shared_was_played`, `usbb_shared_played_revision`) so shared
-  played marks combine with the CDJ-350's own 20-second played table (keep 20 s, not 850's 60 s,
-  unless Julius says otherwise), without changing Standard builds that omit `usbb_link`.
-  Add a shared-mark pending queue/invalidation using the revision in `browse_add_item`/list
-  building as on the CDJ-850.
+  played marks combine with the CDJ-350's own played table, without changing Standard builds
+  that omit `usbb_link`. Add a shared-mark pending queue/invalidation using the revision in
+  `browse_add_item`/list building as on the CDJ-850.
+- Change `PLAYED_MS` from `20000u` to `60000u` in the same `browse.c` (owner decision: match the
+  CDJ-850), and update the browse tests, README/`FEATURES` wording ("after 60 seconds") and
+  change notes. This changes Standard as well as Experimental because `browse` is in Standard.
 - `mods/usbb_link/cdj350/patch.py`: add redirects for the new hooks (save/delete/store/remove
   memory cue, record/create history, prepare toggle) with CDJ-350 anchors and pool words.
   Update `mods/usbb_link/mod.conf` env list for the new patch names.
@@ -126,10 +131,15 @@ state machine, keys, messages and 24-byte exchange:
 - Static patch tests: every new redirect applies and validates, pool words have one reader and
   stay outside the boot-critical closure (except gated boot pools where applicable); payload
   builds alone and alongside `browse`, `track_list`, `quant_loops`, `waveform`.
-- Emulator/USBdjLink bridge checks (once the existing CDJ-350 bridge harness works): shared
-  memory cues/loops, History single playlist, Tag List adds/removes, played marks, 28-byte
-  nudge, tempo-range fitting. Update `docs/cdj350.md` and `scripts/ghidra/cdj350-annotations.json`
-  in the emulator repo for every newly found address/hook.
+- USBdjLink 0.4.1 is already released (tag `v0.4.1` / current `origin/main`) and already carries
+  the 28-byte nudge and the shared-History response field; no bridge protocol or app work is in
+  scope. Use a 0.4.1 build/checkout for the emulator checks; the local `USBdjLink` working tree
+  was stale/dirty and should not be trusted until refreshed.
+- Build a working CDJ-350 bridge check in the emulator as part of verification (the existing
+  emulator only has CDJ-850 bridge checks and a CDJ-350 PC/MIDI check): shared memory cues/loops,
+  History single playlist, Tag List adds/removes, played marks (60 s), 28-byte nudge, tempo-range
+  fitting. Update `docs/cdj350.md` and `scripts/ghidra/cdj350-annotations.json` in the emulator
+  repo for every newly found address/hook.
 - Full `pytest` suite must pass with `CDJ_EMULATOR` and `CDJ850_SH_ELF`; state explicitly what
   only ran in the emulator.
 
