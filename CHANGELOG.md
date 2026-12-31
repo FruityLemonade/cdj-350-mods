@@ -33,6 +33,7 @@ Bug fixes, plus the mods that have now run on a real CDJ-350. The bug fixes have
 - **Beat Jump and Loop Move (`beat_jump`)**: jumps in a row no longer add up small errors, and moving a loop no longer pulls it off the beat by about 6 ms.
 - **USB link reads (`usbb_link`)**: a failed read is tried up to two more times before the deck gives up on the track, so one lost packet does not stop playback. The USB link features need USBdjLink 0.4.1 or newer, and both decks need this build.
 - **Auto standby mod removed**: stock firmware already has `AUTO STANDBY`.
+- **Also included from earlier experimental builds**: exFAT sticks (with the freeze fix and >64 KB clusters), 88.2 and 96 kHz files, the USBdjLink core and sync, WIDE tempo, Beat Jump, no leftover loops and the version display.
 
 ## Standard 1.24 / Experimental 1.25 — 2026-12-30
 
