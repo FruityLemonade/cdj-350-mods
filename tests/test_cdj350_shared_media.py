@@ -234,10 +234,9 @@ def test_metadata_poll_is_idle_when_disabled_or_busy(p):
     _call(p, m, "poll_shared_media")
     assert m.u32(_sym(p, "req")) == 0
     _reset(p, m, 1)
-    m.put32(_sym(p, "req"), 1)                            # PENDING (busy)
-    m.put32(_sym(p, "metadata_retry"), 0)
-    _call(p, m, "poll_shared_media")
-    assert m.u32(_sym(p, "metadata_retry")) == 0
+    m.put32(_sym(p, "req"), 1)                            # PENDING (busy); host_ready is 0
+    _call(p, m, "poll_shared_media")                     # xfer() waits for the slot, sees no host
+    assert m.u32(_sym(p, "req")) == 1
 
 
 # ---- browse integration ----

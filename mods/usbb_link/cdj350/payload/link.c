@@ -1221,7 +1221,10 @@ static void __attribute__((noinline, used)) poll_shared_media(void)
     u32 cursor;
     u8 *packet;
 
-    if (req.state != IDLE || (s32)(C350_TICK_MS - metadata_retry) < 0)
+    /* xfer() already waits for a free request slot; checking req.state here
+     * would skip the poll at every instant during playback (the CDJ-350's
+     * audio reads keep the slot busy). */
+    if ((s32)(C350_TICK_MS - metadata_retry) < 0)
         return;
     metadata_retry = C350_TICK_MS + 500;
     packet = shared_media_prepare(&cursor);
