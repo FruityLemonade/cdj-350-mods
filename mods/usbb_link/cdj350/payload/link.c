@@ -40,7 +40,7 @@
 
 enum {
     SECTOR = 512, LETTER = 'C', MODE_HOST = 1, MODE_FUNCTION = 2,
-    TIMEOUT_MS = 5000, HOLD_MS = 900, RELEASE_MS = 60,
+    TIMEOUT_MS = 5000, READ_TRIES = 3, READ_RETRY_MS = 20, HOLD_MS = 900, RELEASE_MS = 60,
     MAX_DRIVES = 8, NAME_UNITS = 32,
     DRIVE_BYTES = 4 + NAME_UNITS * 2, LIST_BYTES = 4 + MAX_DRIVES * DRIVE_BYTES,
     COMPUTER_DRIVE = 1, LIVE_LIST = 1, CAN_EJECT = 4, PEER_WAVEFORM = 8,
@@ -1048,6 +1048,22 @@ static int media_check(u8 *vol)
     return 0;
 }
 
+/* The stock player gives up on a track after one failed read ("E-8305"). A read
+ * changes nothing, so ask again while the computer and the drive are there. */
+static int read_sectors(u8 *vol, u32 sector, u8 *buf, u32 count)
+{
+    unsigned tries;
+
+    for (tries = 0; tries < READ_TRIES; tries++) {
+        if (!xfer(NBD_READ, usbb_link_drive, V32(vol, 0x2C) + sector, buf, count * SECTOR))
+            return 0;
+        if (!usbb_link_drive || !host_ready || lost_host || want_exit)
+            break;
+        delay_ms(READ_RETRY_MS);
+    }
+    return -8;
+}
+
 int usbb_link_driver(u8 *vol, int cmd, u32 sector, u8 *buf, u32 count)
 {
     count &= 0xFFFF;
@@ -1055,7 +1071,7 @@ int usbb_link_driver(u8 *vol, int cmd, u32 sector, u8 *buf, u32 count)
     case 1:
         usbb_link_reads++;
         usbb_link_read_sectors += count;
-        return xfer(NBD_READ, usbb_link_drive, V32(vol, 0x2C) + sector, buf, count * SECTOR) ? -8 : 0;
+        return read_sectors(vol, sector, buf, count);
     case 2:
         usbb_link_writes++;
         usbb_link_write_sectors += count;
