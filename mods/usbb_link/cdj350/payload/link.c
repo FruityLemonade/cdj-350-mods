@@ -68,7 +68,8 @@ enum { MOUNTED, OFF, SWITCHING, LIST, MOUNTING, DETACHING, EXITING, SWITCH_VIA_H
 #define SELECT_KEYS     C350_U16(0x0CD48520)    /* knob press at bit 8 */
 #define PC_DISPLAY      C350_U8(0x0C1CAF42)     /* 1 = the stock PC mode screen */
 #define NAV_VIEW        C350_U8(0x0CD48BE1)     /* 1 = browsing */
-#define BROWSE_LEVEL    C350_U8(0x0C1CAF1A)
+#define UTILITY_LEVEL   C350_U8(0x0C1CAF1A)     /* 1 = UTILITY is closed */
+#define BROWSE_LEVEL    C350_U16(0x0C998C84)    /* 1 = the first menu, +1 per step down */
 
 #define find_drive          C350_FN(0x0C01D63E, void *, (int letter))
 #define lun_get             C350_FN(0x0C01C9BA, void *, (int idx))
@@ -1373,9 +1374,10 @@ void usbb_link_enter_source(void)
 }
 
 /* The first list of the export: BACK there returns to the drive list. */
-static int at_export_root(void)
+static int __attribute__((noinline, used)) at_export_root(void)
 {
-    return C350_SOURCE_INDEX == 2 && NAV_VIEW == 1 && BROWSE_LEVEL <= 1;
+    return C350_SOURCE_INDEX == 2 && NAV_VIEW == 1 && UTILITY_LEVEL <= 1 &&
+           BROWSE_LEVEL <= 1;
 }
 
 static void start_link(void)
@@ -1517,7 +1519,7 @@ void usbb_link_tick(void)
 {
     unsigned enter = PANEL_ENTER, enter_edge = enter && !enter_held, count;
     u32 now = C350_TICK_MS, bpm, clock, peer, reference, sr;
-    int next;
+    int next, picked = 0;
 
     enter_held = enter;
     source_keys();
@@ -1569,9 +1571,13 @@ void usbb_link_tick(void)
             usbb_link_drive = drive_lists[drive_bank][cursor].source;
             usbb_link_mount_error = 0;
             usbb_link_status = MOUNTING;
+            picked = 1;
         }
     }
     irq_restore(sr);
+    /* Stock went back to the disc when the last drive was detached. */
+    if (picked && C350_SOURCE_INDEX != 2)
+        player_enter_usb();
     ROTARY_PREV = ROTARY_NEW;
 }
 
