@@ -13,6 +13,8 @@ enum { TEMPO_OFF, TEMPO_ARMED, TEMPO_FOLLOWING, TEMPO_PICKUP };
 #define TEMPO_CLAIM_MS 1000u
 /* A role still granted this soon after a request is that request's answer. */
 #define TEMPO_OFFER_QUIET_MS 200u
+/* Room a tempo range keeps beyond the master's tempo when sync picks it. */
+#define RANGE_ROOM 50
 /* Units are hundredths of a percent for pitch and 1/1024 beat for phase.
  * The player samples once per 10 ms against the 1.9 ms c350_read_pos() clock.
  * Limit both the correction and its slew. */
@@ -70,14 +72,15 @@ volatile u32 usbb_beat_jumps;
  * jump leaves of it, so the next track starts in Beat Sync again. */
 volatile u32 usbb_sync_wanted;
 volatile u32 usbb_master_claims;
-static u8 master_pending, claiming, yielding, offer_ready;
+static u8 master_pending, claiming, yielding, offer_ready, master_nudged;
 /* TEMPO_ARMED by the kept setting, not by a key: it waits quietly while the
  * deck is stopped, and gives up rather than bend a track that is playing. */
 static u8 auto_armed, auto_told;
 static u8 pitch_held;                /* TEMPO_ARMED, still at the pitch sync left */
 static u8 track_changed;
 static u16 sync_track;
-static u32 claim_at, armed_at, requested_at, playing_at, stopped_at;
+static u32 claim_at, armed_at, requested_at, playing_at, stopped_at, master_nudge_at;
+#define TEMPO_NUDGE_HOLD_MS 250u
 
 /* Phase moved on purpose (snap, queued start, pause, new master). */
 static void forget_beat_anchor(void)
@@ -119,6 +122,8 @@ unsigned usbb_tempo_flags(void)
         flags |= TEMPO_FLAGS_CLAIM;
     if (yielding)
         flags |= TEMPO_FLAGS_YIELD;
+    if (usbb_sync_master && master_nudged)
+        flags |= TEMPO_FLAGS_NUDGE;
     return flags;
 }
 
@@ -390,12 +395,43 @@ static void arm(int beat, int automatic)
     reference_at = armed_at = C350_TICK_MS;
 }
 
+#define RANGE_WIDE 4u
+static const s32 range_limits[] = {0, 600, 1000, 1600, 10000};
+
 static s32 pitch_limit(void)
 {
-    static const s32 ranges[] = {0, 600, 1000, 1600, 10000};
     u32 range = C350_TEMPO_RANGE;
 
-    return range < 5u ? ranges[range] : 0;
+    return range <= RANGE_WIDE ? range_limits[range] : 0;
+}
+
+/* The smallest tempo range that reaches this pitch with some room left for the
+ * phase correction. Close to the end of WIDE there is no room to ask for. */
+static u32 fitting_range(s32 pitch)
+{
+    u32 range = 1;
+
+    if (pitch < 0)
+        pitch = -pitch;
+    while (range < RANGE_WIDE && pitch + RANGE_ROOM > range_limits[range])
+        range++;
+    return range;
+}
+
+/* Stock TEMPO handler leaf 0x0C0D668C writes the same range, WIDE flag and
+ * fader scale; stock takes the fader's pitch from these on every pass. */
+static void set_range(u32 range)
+{
+    static const u16 scales[] = {0, 300, 200, 320, 200};
+    u32 sr;
+
+    if (range == C350_TEMPO_RANGE)
+        return;
+    sr = c350_irq_save();
+    C350_TEMPO_RANGE = (u8)range;
+    C350_PITCH_WIDE = range == RANGE_WIDE;
+    C350_PITCH_SCALE = scales[range];
+    c350_irq_restore(sr);
 }
 
 static s32 clamp(s32 value, s32 low, s32 high)
@@ -535,15 +571,32 @@ static int auto_wait(int playing, const char *reason)
     return 1;
 }
 
-/* The pitch that matches the master; 0 if it is out of the tempo range. */
+/* The pitch that matches the master; 0 if not even WIDE reaches it. */
 static int master_pitch(u32 peer_bpm, u32 base, s32 *pitch)
 {
-    s32 limit = pitch_limit();
     /* Peer tempo is BPM x 25 and the local grid gives BPM x 100. */
     s32 target = (s32)((peer_bpm * 40000u + base / 2u) / base) - 10000;
 
     *pitch = target;
-    return limit && target > -10000 && target >= -limit && target <= limit;
+    return target > -10000 && target <= range_limits[RANGE_WIDE];
+}
+
+/* With sync on here, the master's tempo (BPM x 25) the next track will follow,
+ * else 0. The master's place expires sooner than its tempo matters. */
+static u32 sync_bpm;
+
+u32 usbb_sync_bpm(void)
+{
+    return usbb_tempo_requested() ? sync_bpm : 0;
+}
+
+/* The pitch at which a track of this BPM (x 100) follows the master, in
+ * 1/100 %. 0: sync is off, or the tempo range does not reach. */
+int usbb_sync_pitch(u32 bpm100, s32 *pitch)
+{
+    u32 bpm = usbb_sync_bpm();
+
+    return bpm && bpm100 && master_pitch(bpm, bpm100, pitch);
 }
 
 static void claim_tick(int pressed, int playing, u32 reference)
@@ -587,7 +640,7 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
     int master_key = master_pending;
     int playing = transport_playing(state);
     s32 limit, target;
-    u32 base;
+    u32 base, range;
 
     toggle_pending = 0;
     master_pending = 0;
@@ -603,12 +656,15 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
     }
     last_jog_position = jog_position;
     link_mounted = mounted && usb_source();
+    if (peer_bpm)
+        sync_bpm = peer_bpm;
+
     if (!usb_source() || C350_BPMLOCK_ACTIVE || C350_BPMLOCK_EDIT) {
         usbb_tempo_state = TEMPO_OFF;
         usbb_sync_master = 0;
         set_beat_sync(0);
         usbb_beat_bend = 0;
-        pitch_held = auto_armed = claiming = yielding = offer_ready = 0;
+        pitch_held = auto_armed = claiming = yielding = offer_ready = master_nudged = 0;
         if (toggle || master_key)
             c350_ui_flash("BPM LOCK ON");
         return;
@@ -626,12 +682,19 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
             (TEMPO_REF_BEAT_CONTROL | TEMPO_REF_MASTER)) {
         if (!usbb_sync_master) {
             usbb_sync_master = 1;
+            master_nudged = 0;
             if (usbb_tempo_requested()) {
                 /* Hold the master's tempo, not a phase correction on top. */
                 if (usbb_tempo_state == TEMPO_FOLLOWING)
                     usbb_tempo_applied_pitch = nominal_pitch;
                 release_pitch("SYNC MASTER");
             }
+        }
+        if (jog_moved && !C350_JOG_TOUCHED && !C350_AUDIO_REVERSE) {
+            master_nudged = 1;
+            master_nudge_at = now;
+        } else if (master_nudged && now - master_nudge_at >= TEMPO_NUDGE_HOLD_MS) {
+            master_nudged = 0;
         }
         if (toggle) {
             /* How this deck follows once it is no longer the master. */
@@ -653,6 +716,7 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
     }
     usbb_sync_master = 0;
     yielding = 0;
+    master_nudged = 0;
     if (master_key || claiming)
         claim_tick(master_key, playing, reference);
     if (usbb_tempo_requested()) {
@@ -722,8 +786,9 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
         release_pitch("PEER SYNC ON");
         return;
     }
-    if (beat_enabled && usbb_tempo_state == TEMPO_FOLLOWING && jog_moved &&
-        playing && !C350_JOG_TOUCHED && !C350_AUDIO_REVERSE) {
+    if (beat_enabled && usbb_tempo_state == TEMPO_FOLLOWING && playing &&
+        ((reference & TEMPO_REF_MASTER_NUDGE) ||
+         (jog_moved && !C350_JOG_TOUCHED && !C350_AUDIO_REVERSE))) {
         /* Let the stock jog bend set the new phase while retaining live BPM sync. */
         leave_beat_sync();
     }
@@ -772,6 +837,13 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
         return;
     }
     reference_at = now;
+    /* Turning sync on picks the range. After that it only grows, when the
+     * master's tempo leaves it. */
+    range = C350_TEMPO_RANGE;
+    limit = pitch_limit();
+    if (usbb_tempo_state == TEMPO_ARMED || target < -limit || target > limit)
+        range = fitting_range(target);
+    limit = range_limits[range];
     if (usbb_tempo_state == TEMPO_ARMED) {
         c350_ui_flash(beat_enabled ? "BEAT ALIGN" : "TEMPO SYNC ON");
         if (!auto_armed)
@@ -801,6 +873,8 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
         usbb_tempo_applied_pitch = target;
     }
     usbb_tempo_state = TEMPO_FOLLOWING;
+    /* Last: from here on the fader's pitch, which jumps with it, is not used. */
+    set_range(range);
 }
 
 /* The pitch sync plays at, for the readouts; 0 while the fader has it. */

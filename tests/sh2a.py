@@ -217,6 +217,8 @@ class Sh2a:
                 self.macl = (r[n] & 0xFFFF) * (r[m] & 0xFFFF)
             elif lo == 0xF:                                     # muls.w
                 self.macl = signed(r[n], 16) * signed(r[m], 16) & MASK
+            elif lo == 7:                                       # div0s Rm,Rn: T = sign(Rm) ^ sign(Rn)
+                self.t = ((r[m] ^ r[n]) >> 31) & 1
             else:
                 raise AssertionError('op %#06x' % op)
         elif group == 0x6:

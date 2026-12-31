@@ -36,6 +36,8 @@ EXPERIMENTAL = (
     "tempo_wide",
     "beat_jump",
     "loop_load_reset",
+    "track_list",
+    "cue_points",
 )
 
 # What the site shows about each mod, biggest upgrade over stock first, in the
@@ -74,7 +76,7 @@ FEATURES = (
         "name": "Link support",
         "card": "Play from your computer, and link two decks with Beat Sync",
         "mods": ("usbb_link",),
-        "what": "Play your computer's rekordbox library over one USB cable, and link two decks with Tempo Sync, Beat Sync and a phase meter.",
+        "what": "Play your computer's rekordbox library over USB, and link two decks with Tempo Sync, Beat Sync and shared played marks.",
         "note": "Needs USBdjLink 0.4.1; both decks need this build",
         "emulatorOnly": True,
     },
@@ -140,7 +142,7 @@ FEATURES = (
         "name": "Played track marks",
         "card": "Sort by key or BPM, played track marks",
         "mods": ("browse",),
-        "what": "Puts a * in front of tracks you've already played.",
+        "what": "Puts a * in front of tracks after 60 seconds of playback.",
     },
     {
         "group": "Better every day",
@@ -148,6 +150,24 @@ FEATURES = (
         "card": "Sort by key or BPM, played track marks",
         "mods": ("browse",),
         "what": "Puts USB track lists in key or BPM order.",
+    },
+    {
+        "group": "Better every day",
+        "name": "BPM and key in track lists",
+        "card": "BPM and key in track lists, with key matches marked",
+        "mods": ("track_list",),
+        "what": "Shows the BPM or key a list is sorted by. With decks linked, = marks keys that mix with the master deck. Played tracks get a star.",
+        "note": "Works on tracks analysed in rekordbox",
+        "emulatorOnly": True,
+    },
+    {
+        "group": "Better every day",
+        "name": "Cue points on the knob",
+        "card": "Your rekordbox cue points on the rotary selector",
+        "mods": ("cue_points",),
+        "what": "Hold BPM LOCK, turn the rotary selector to one of up to 8 cues, push it to play from there, on the beat.",
+        "note": "Works on tracks analysed in rekordbox",
+        "emulatorOnly": True,
     },
     {
         "group": "Better every day",
@@ -180,16 +200,16 @@ FEATURES = (
 BUILDS = {
     "standard": {
         "title": "Standard build",
-        "version": "1.26",
-        "versionLine": "Ver 1.26",
+        "version": "1.42",
+        "versionLine": "Ver 1.42",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-350.",
         "mods": PROVEN,
     },
     "experimental": {
         "title": "Experimental build",
-        "version": "1.41",
-        "versionLine": "V1.41 (1.14)",
+        "version": "1.43",
+        "versionLine": "V1.43 (1.14)",
         "badge": "Emulator tested only",
         "description": (
             "For trying what's next. Everything in the Standard build plus newer mods "
