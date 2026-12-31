@@ -18,7 +18,7 @@ CDJ-350 during USB playback in the [emulator](https://github.com/FruityLemonade/
 3. Add the original file. The patcher checks the official SHA-256 and works on your copy in the browser.
 4. Patch it, download the new `C350MAIN.UPD` and install it. The page shows how, and gives you a cheat sheet with the buttons.
 
-The update carries the number of its build, now `1.35` for Standard and `1.36` for Experimental (see [CHANGELOG.md](CHANGELOG.md)). The deck skips an update with the number it already runs.
+The update carries the number of its build, now `1.37` for Standard and `1.38` for Experimental (see [CHANGELOG.md](CHANGELOG.md)). The deck skips an update with the number it already runs.
 
 Keep the original update and use the [official CDJ-350 update guide](https://downloads.support.alphatheta.com/firmwares/dj-players/CDJ-350/CDJ-350_update_guide_en.pdf) for the deck's update procedure.
 
