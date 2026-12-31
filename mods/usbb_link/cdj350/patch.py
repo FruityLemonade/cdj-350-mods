@@ -4,7 +4,8 @@
 Ports the SH7263 USB-B function-mode link, MSC mount/unmount flow, USB+PC
 entry, the 2-row FL drive list, and two-deck Tempo and Beat Sync with BPM LOCK
 as the shift button (+ TEMPO RANGE sync, + MASTER TEMPO master), and eject with
-USB STOP. Shared metadata (cues, History, Tag List) is not ported.
+USB STOP. Played marks and History are shared. The
+CDJ-350 has no keys for memory cues or a Tag List.
 """
 from sigpatch import Anchor, PoolRedirect
 
@@ -59,5 +60,33 @@ MODS = {
         anchor=Anchor(sig=[0x434B, 0xBFA2, 0x0009, 0xD34C, 0x434B, 0xE200, 0xE414], index=3, literal=True),
         old=0x0C069058,
         routine='payload:c350_ui_panel_pack',
+    ),
+    'usbb_create_history': PoolRedirect(
+        what='USBdjLink: add to the shared HISTORY instead of a second one',
+        target='main', fw_versions=('1.14',),
+        # DB message 0x3001 handler 0x0C050A34 creates the deck's HISTORY nnn
+        # through pool 0x0C050C1C (r4 DB, r5 medium), read nowhere else.
+        anchor=Anchor(sig=[0x00EE, 0x88FF, 0x8B05, 0x64A3, 0xD25F, 0x420B, 0x65B3],
+                      index=4, literal=True),
+        old=0x0C04C8D0, routine='payload:usbb_create_history',
+    ),
+    'usbb_record_history': PoolRedirect(
+        what='USBdjLink: share each History entry with the bridge',
+        target='main', fw_versions=('1.14',),
+        # The same handler inserts a play through pool 0x0C050C20
+        # (r4 History playlist, r5 track ID, r6 medium), read nowhere else.
+        anchor=Anchor(sig=[0x5591, 0x60D3, 0x04EE, 0xD25C, 0x420B, 0x66B3],
+                      index=3, literal=True),
+        old=0x0C07CB96, routine='payload:usbb_record_history',
+    ),
+    'usbb_prepare_toggle': PoolRedirect(
+        what='USBdjLink: share Tag List adds and removals with the bridge',
+        target='main', fw_versions=('1.14',),
+        # DB message 0x3002 handler 0x0C050B98 adds or removes one Tag List
+        # track through pool 0x0C050C38 (r4 DB, r5 0x0008MM01, r6 track, r7 add),
+        # read nowhere else.
+        anchor=Anchor(sig=[0x5742, 0x5641, 0xD116, 0x410B, 0x64C3, 0x3B69, 0x300E],
+                      index=2, literal=True),
+        old=0x0C07B19C, routine='payload:usbb_prepare_toggle',
     ),
 }

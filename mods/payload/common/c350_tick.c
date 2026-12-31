@@ -14,9 +14,13 @@ void waveform_tick(void) {}
 void usbb_link_tick(void) __attribute__((weak, noinline));
 void usbb_link_tick(void) {}
 
+void browse_key_tick(void) __attribute__((weak, noinline));
+void browse_key_tick(void) {}
+
 void c350_tick(void)
 {
     C350_FN(0x0C0D9006, void, (void))();
     usbb_link_tick();
+    browse_key_tick();
     waveform_tick();
 }

@@ -4,9 +4,24 @@ Each release publishes two CDJ-350 firmware builds from the browser patcher:
 - **Standard** — mods tested on a real CDJ-350 (for playing out).
 - **Experimental** — everything in Standard plus newer ports that have only been tested in the emulator (or, where noted, fixed on a real CDJ-850).
 
-## Experimental 1.41 — not released
+## Standard 1.42 / Experimental 1.43 — 2027-01-01
 
-Standard stays at 1.26. This has only run in the emulator, not on a real CDJ-350. The numbers from 1.28 to 1.40 were used for test builds.
+Nothing new here has run on a real CDJ-350 yet, only in the emulator. The numbers in between were used for test builds.
+
+### Standard 1.42 & Experimental 1.43
+- **Played marks (`browse`)**: a track is marked as played after 60 seconds instead of 20, as on the CDJ-850.
+
+### Experimental 1.43
+- **BPM and key in track lists (`track_list` + `browse`)**: a USB track list sorted by BPM or key shows that value before each title. Played tracks get a filled star instead of `*`, and sorting by key now follows the Camelot wheel. Based on [irvingjrrr-debug's CDJ-350 mods](https://github.com/irvingjrrr-debug/cdjs-350-mod).
+- **Key matches (`track_list` + `usbb_link`)**: with two decks on USBdjLink, `=` marks the tracks whose key mixes with the track on the master deck, going by the Camelot wheel. For 8A that's 8A, 7A, 9A and 8B. The marks go by the key you hear: with `MASTER TEMPO` off, the shift from the tempo counts. It needs USBdjLink 0.4.1 and this build on both decks.
+- **Cue points on the knob (`cue_points`)**: hold `BPM LOCK` and turn the rotary selector to see the track's rekordbox cues, up to 8 with hot cues first, and push it to play from the one shown. With `QUANTIZE` on, a playing track jumps on the next beat, without a gap. Letting go of `BPM LOCK` closes the list, and a tap of it works as before. By [irvingjrrr-debug](https://github.com/irvingjrrr-debug/cdjs-350-mod), adapted to our builds.
+- **Shared played marks and History (`usbb_link`)**: decks on USBdjLink share their played marks and one History playlist. A mark from the other deck also shows up in a list that is already open, and ejecting a drive first saves the plays that are still waiting. It needs USBdjLink 0.4.1 and this build on both decks.
+- **Nudge in Beat Sync (`usbb_link`)**: nudging the jog on the master deck switches the decks that follow it to Tempo Sync.
+- **Tempo range for sync (`usbb_link`)**: turning sync on picks the smallest tempo range that reaches the master's tempo, and widens it when the master moves out of range.
+
+## Experimental 1.41 — 2027-01-01
+
+Standard stays at 1.26. This has only run in the emulator, not on a real CDJ-350.
 
 ### Experimental 1.41
 - **`BACK` on the USB link (`usbb_link`)**: `BACK` in any list disconnected the computer's drive and stopped the track that was playing. It now goes up one menu, and only leaves the drive from its first menu.

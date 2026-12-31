@@ -37,15 +37,18 @@
 #include "beat_clock.h"
 #include "tempo_sync.h"
 #include "peer_wave.h"
+#include "shared_media.h"
 
 enum {
     SECTOR = 512, LETTER = 'C', MODE_HOST = 1, MODE_FUNCTION = 2,
     TIMEOUT_MS = 5000, READ_TRIES = 3, READ_RETRY_MS = 20, HOLD_MS = 900, RELEASE_MS = 60,
     MAX_DRIVES = 8, NAME_UNITS = 32,
     DRIVE_BYTES = 4 + NAME_UNITS * 2, LIST_BYTES = 4 + MAX_DRIVES * DRIVE_BYTES,
-    COMPUTER_DRIVE = 1, LIVE_LIST = 1, CAN_EJECT = 4, PEER_WAVEFORM = 8,
+    COMPUTER_DRIVE = 1, LIVE_LIST = 1, SHARE_METADATA = 2, CAN_EJECT = 4,
+    PEER_WAVEFORM = 8,
     /* Stock USB STOP takes about this long on a USB-A stick. */
     EJECT_HOLD_MS = 1500, EJECT_WAIT_MS = 30000, EJECT_POLL_MS = 100, EJECT_POLLS = 10,
+    EJECT_DRAIN = 64,
     NOTICE_MS = 3000, SAFE_NOTICE_MS = 10000,
 };
 
@@ -101,9 +104,7 @@ enum { MOUNTED, OFF, SWITCHING, LIST, MOUNTING, DETACHING, EXITING, SWITCH_VIA_H
 
 /* CDJ-350 stub hooks for features omitted on this core port */
 #define C350_UI_FLAG_USBB_LINK_OFF 0u
-#define C350_UI_FLAG_SHARE_METADATA 0u
 #define STOCK_CONFIG        ((const u8 *)0x0C1CAAFCu)
-static inline void shared_media_reset(int on) { (void)on; }
 static inline unsigned panel_encode_ascii(const u16 *src, u8 *dst, unsigned n)
 {
     unsigned i;
@@ -142,8 +143,10 @@ enum {
     REQ_HELLO = 0x5BC0, REQ_STATE = 0x5DC0, STATE_BYTES = 64, REQ_GET_DESCRIPTOR = 0x0680, REQ_GET_INTERFACE = 0x0A81,
     REQ_SET_INTERFACE = 0x0B01, REQ_CLEAR_EP_FEATURE = 0x0102,
     REQ_PHASE = 0x5EC0, REQ_WAVE = 0x5FC0, PHASE_BYTES = 16, TEMPO_BYTES = 20, BEAT_CONTROL_BYTES = 24,
+    NUDGE_CONTROL_BYTES = 28,
     PHASE_CAPABILITY = 1, TEMPO_CAPABILITY = 2, BEAT_CONTROL_CAPABILITY = 4,
-    PERSIST_CAPABILITY = 8, WAVE_CAPABILITY = 16,
+    PERSIST_CAPABILITY = 8, WAVE_CAPABILITY = 16, KEY_CAPABILITY = 32, NUDGE_CAPABILITY = 64,
+    REQ_KEY = 0x60C0, KEY_BYTES = 16, KEY_HOLD_MS = 3000,
     HELLO_BYTES = 64, EP0_PACKET = 64,
     VALID = 0x0008, CTSQ_MASK = 7, DVSQ_MASK = 0x70, CONFIGURED = 0x30, VBUS_PRESENT = 0x80,
     BRDY = 0x0100, BEMP = 0x0400, CTRT = 0x0800,
@@ -208,6 +211,8 @@ static volatile unsigned lost_host;
 static u32 host_session;
 static volatile u32 phase_local, phase_local_at, phase_local_bpm;
 static volatile u32 phase_local_track, phase_local_flags;
+static volatile u32 local_key, local_key_at;    /* the loaded track: its number << 16 | its key */
+static volatile u32 master_key, master_key_at;  /* the master deck's key */
 static volatile u32 phase_peer, phase_peer_at, tempo_reference;
 static volatile unsigned want_exit;
 static volatile unsigned cursor;
@@ -217,6 +222,8 @@ static u32 key_seen_ms[3], key_down_ms[3];
 static u32 list_retry;
 static unsigned peer_waveform;               /* the bridge passes waveforms on */
 static volatile unsigned live_list;
+static u8 share_metadata;
+static u32 metadata_retry;
 static volatile unsigned reopen_browse;
 static volatile u32 mount_error_until;
 struct drive_row {
@@ -648,6 +655,12 @@ static void ep0_in(const u8 *src, unsigned len)
     cfifo_restore(fifo);
 }
 
+u8 link_capabilities(void)
+{
+    return PHASE_CAPABILITY | TEMPO_CAPABILITY | BEAT_CONTROL_CAPABILITY |
+           PERSIST_CAPABILITY | WAVE_CAPABILITY | KEY_CAPABILITY | NUDGE_CAPABILITY;
+}
+
 static void serve_hello(u32 session)
 {
     u8 *p = hello_pkt;
@@ -659,12 +672,12 @@ static void serve_hello(u32 session)
     p[4] = 2;
     p[5] = IN_EP;
     p[6] = OUT_EP;
-    p[7] = PHASE_CAPABILITY | TEMPO_CAPABILITY | BEAT_CONTROL_CAPABILITY |
-           PERSIST_CAPABILITY | WAVE_CAPABILITY;
+    p[7] = link_capabilities();
     usbb_link_hellos++;
     if (host_ready && host_session != session) {
         lost_host = 1;
         phase_peer = 0;
+        master_key = 0;
         tempo_reference = 0;
         if (req.state == POSTED || req.state == PENDING)
             finish(-1);
@@ -716,9 +729,9 @@ static void ack(void)
 /* EP0 IN 0xC0/0x5D: the link's state for the computer's log, read when a
  * transfer stalls. Big-endian words; changes nothing. */
 static u8 state_pkt[STATE_BYTES] __attribute__((aligned(4)));
-static u8 phase_pkt[BEAT_CONTROL_BYTES] __attribute__((aligned(4)));
+static u8 phase_pkt[NUDGE_CONTROL_BYTES] __attribute__((aligned(4)));
 
-static void serve_phase(u32 value, u32 index, unsigned length)
+static __attribute__((noinline)) void serve_phase(u32 value, u32 index, unsigned length)
 {
     u32 now = C350_TICK_MS;
     int mounted = usbb_link_status == MOUNTED && !lost_host;
@@ -732,16 +745,20 @@ static void serve_phase(u32 value, u32 index, unsigned length)
         period = bpm ? (1500000u + bpm / 2u) / bpm : 0;
         if (mounted)
             tempo_reference = TEMPO_REF_SUPPORTED | index;
-        if (length == BEAT_CONTROL_BYTES) {
+        if (length >= BEAT_CONTROL_BYTES) {
             if (mounted) {
                 tempo_reference |= TEMPO_REF_BEAT_CONTROL;
                 if (value & 0x1000u)
                     tempo_reference |= TEMPO_REF_REVISION;
                 if (value & 0x8000u)
                     tempo_reference |= TEMPO_REF_OFFER_BEAT;
+                if (length == NUDGE_CONTROL_BYTES && (value & 0x4000u))
+                    tempo_reference |= TEMPO_REF_MASTER_NUDGE;
             }
             flags = phase_local_flags;
             put32(phase_pkt + 20, mounted ? phase_local_track : 0);
+            if (length == NUDGE_CONTROL_BYTES)
+                put32(phase_pkt + 24, 0);
         }
         put32(phase_pkt + 16, mounted ? flags << 16 | phase_local_bpm : 0);
     }
@@ -753,6 +770,37 @@ static void serve_phase(u32 value, u32 index, unsigned length)
     put32(phase_pkt + 8, mounted ? phase_local : 0);
     put32(phase_pkt + 12, now - phase_local_at);
     ep0_in(phase_pkt, length);
+}
+
+/* browse.c: the key of a track in the loaded list (Camelot number * 2, + 1 for
+ * major) as it sounds now, 0 if unknown. */
+u32 browse_track_key(int track) __attribute__((weak, noinline));
+u32 browse_track_key(int track) { (void)track; return 0; }
+
+/* EP0 IN 0xC0/0x60, about twice a second: the low byte of the value is the
+ * key you hear on the master deck (this one's own, if it is the master), 0
+ * while there is none. The reply is this deck's. A computer with an older USBdjLink never asks. */
+static void serve_key(u32 value, u32 index)
+{
+    if (value & 0xFFu) {
+        master_key = value & 0xFFu;
+        master_key_at = C350_TICK_MS;
+    }
+    put32(phase_pkt, 0x55444A4Bu); /* UDJK */
+    put32(phase_pkt + 4, value << 16 | index);
+    put32(phase_pkt + 8, usbb_link_status == MOUNTED && !lost_host ? local_key : 0);
+    put32(phase_pkt + 12, 0);
+    ep0_in(phase_pkt, KEY_BYTES);
+}
+
+/* The key you hear on the master deck, 0 without one. It outlasts a short
+ * stop there, so a cue press does not redraw the track list. */
+u32 usbb_master_key(void)
+{
+    if (usbb_link_status != MOUNTED || !host_ready || lost_host ||
+        C350_TICK_MS - master_key_at > KEY_HOLD_MS)
+        return 0;
+    return master_key;
 }
 
 u32 usbb_tempo_reference(u32 *peer_phase)
@@ -769,7 +817,8 @@ u32 usbb_tempo_reference(u32 *peer_phase)
     if (age > PHASE_MAX_AGE_MS)
         /* A missed poll invalidates timing. The role lasts until the next
          * control report or detach. Legacy replies used a single lease. */
-        return reference & TEMPO_REF_BEAT_CONTROL ? reference & ~TEMPO_REF_BPM_MASK : 0;
+        return reference & TEMPO_REF_BEAT_CONTROL ?
+               reference & ~(TEMPO_REF_BPM_MASK | TEMPO_REF_MASTER_NUDGE) : 0;
     if (clock) {
         u32 period = clock & 0xFFFFu;
         u32 phase = ((clock >> 16) + age * PHASE_BEAT / period) & PHASE_MASK;
@@ -859,7 +908,8 @@ static int link_setup(int configured)
     if (request == REQ_PHASE && link_active()) {
         INTSTS0 = (u16)~(CTRT | VALID);
         if (configured && host_ready &&
-            (length == PHASE_BYTES || length == TEMPO_BYTES || length == BEAT_CONTROL_BYTES))
+            (length == PHASE_BYTES || length == TEMPO_BYTES ||
+             length == BEAT_CONTROL_BYTES || length == NUDGE_CONTROL_BYTES))
             serve_phase(value, index, length);
         else
             DCPCTR = PID_STALL;
@@ -873,6 +923,14 @@ static int link_setup(int configured)
         } else {
             DCPCTR = PID_STALL;
         }
+        return 1;
+    }
+    if (request == REQ_KEY && link_active()) {
+        INTSTS0 = (u16)~(CTRT | VALID);
+        if (configured && host_ready && length == KEY_BYTES)
+            serve_key(value, index);
+        else
+            DCPCTR = PID_STALL;
         return 1;
     }
     if (request != REQ_HELLO)
@@ -1152,6 +1210,30 @@ static unsigned list_source(unsigned i)
     return entry[1] | (unsigned)entry[2] << 8;
 }
 
+static void __attribute__((noinline, used)) set_list_flags(u8 flags)
+{
+    live_list = flags & LIVE_LIST;
+    share_metadata = flags & SHARE_METADATA;
+    can_eject = flags & CAN_EJECT;
+    peer_waveform = flags & PEER_WAVEFORM;
+}
+
+static void __attribute__((noinline, used)) poll_shared_media(void)
+{
+    u32 cursor;
+    u8 *packet;
+
+    /* Don't skip a poll because an audio read has the request slot: xfer()
+     * waits for it. Skipping (as the CDJ-850 does) still polls during
+     * playback, only less regularly. */
+    if ((s32)(C350_TICK_MS - metadata_retry) < 0)
+        return;
+    metadata_retry = C350_TICK_MS + 500;
+    packet = shared_media_prepare(&cursor);
+    if (packet && !xfer(EXCHANGE_METADATA, usbb_link_drive, cursor, packet, SHARED_MEDIA_BYTES))
+        shared_media_received();
+}
+
 /* A legacy host uses zero in both reserved bytes. A live host advertises
  * refresh support on that same first query, including when its list is empty. */
 static int fetch_drives(void)
@@ -1166,9 +1248,7 @@ static int fetch_drives(void)
     for (i = 0; i < count; i++)
         if (wire_list[4 + i * DRIVE_BYTES] != COMPUTER_DRIVE || !list_source(i))
             return -1;
-    live_list = wire_list[1] & LIVE_LIST;
-    can_eject = wire_list[1] & CAN_EJECT;
-    peer_waveform = wire_list[1] & PEER_WAVEFORM;
+    set_list_flags(wire_list[1]);
     return count;
 }
 
@@ -1196,14 +1276,28 @@ static unsigned eject_call(unsigned step)
 }
 
 /* Whether the computer lets the mounted export go. Nothing has stopped yet, so
- * a refusal leaves the deck playing. */
-static int eject_allowed(void)
+ * a refusal leaves the deck playing. Played marks and History entries that
+ * still wait to be sent go first: detaching drops them. */
+static int __attribute__((noinline, used)) eject_allowed(void)
 {
-    unsigned result = eject_call(EJECT_ASK);
+    unsigned i, result = eject_call(EJECT_ASK);
+    u32 cursor;
+    u8 *packet;
 
-    if (result != EJECT_OK)
+    if (result != EJECT_OK) {
         eject_done(result);
-    return result == EJECT_OK;
+        return 0;
+    }
+    for (i = 0; shared_media_pending(); i++) {
+        packet = shared_media_prepare(&cursor);
+        if (i == EJECT_DRAIN ||
+            xfer(EXCHANGE_METADATA, usbb_link_drive, cursor, packet, SHARED_MEDIA_BYTES)) {
+            eject_done(EJECT_FAILED);
+            return 0;
+        }
+        shared_media_received();
+    }
+    return 1;
 }
 
 /* With the export detached here: the computer unmounts the stick. */
@@ -1288,6 +1382,8 @@ void *usbb_link_poll(int idx)
         if (!C350_USB_MOUNTED && host_ready && !want_exit && !lost_host) {
             usbb_link_mount_error = mount();
             if (!usbb_link_mount_error) {
+                shared_media_reset(share_metadata);
+                metadata_retry = C350_TICK_MS;
                 usbb_link_status = MOUNTED;
                 break;
             }
@@ -1333,6 +1429,8 @@ void *usbb_link_poll(int idx)
                 eject_deadline = C350_TICK_MS + EJECT_WAIT_MS;
                 usbb_link_status = EJECTING;
             }
+        } else if (share_metadata) {
+            poll_shared_media();
         }
         break;
     case EJECTING:
@@ -1384,6 +1482,7 @@ static void start_link(void)
 {
     list_retry = C350_TICK_MS;
     live_list = 0;
+    share_metadata = 0;
     can_eject = 0;
     eject_drive = 0;
     notice = 0;
@@ -1530,6 +1629,7 @@ void usbb_link_tick(void)
     if (usbb_link_status == MOUNTED) {
         /* Resolve queued Play before a lost reference can clear sync state. */
         usbb_quantized_play_tick(host_ready && !lost_host && !want_exit);
+        shared_media_tick();
         if (now - phase_local_at >= 10u) {
             reference = usbb_tempo_reference(&peer);
             usbb_tempo_tick(1, reference, peer);
@@ -1542,6 +1642,12 @@ void usbb_link_tick(void)
             phase_local_at = now;
             irq_restore(sr);
             usbb_wave_tick();
+        }
+        if (now - local_key_at >= 200u) {
+            u32 track = USBB_LOADED_TRACK;
+
+            local_key = track << 16 | browse_track_key((int)track);
+            local_key_at = now;
         }
         if ((C350_KEY_K1 & ~C350_KEY_PREV_K1 & C350_K1_BACK) && at_export_root()) {
             C350_KEY_K1 &= ~C350_K1_BACK;

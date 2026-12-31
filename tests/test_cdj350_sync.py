@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import payloadbuild  # noqa: E402
 import test_cdj350_quant_loops as tq  # noqa: E402
-from sh2a import Memory  # noqa: E402
+from sh2a import Memory, Sh2a  # noqa: E402
 from standins import _stub  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
@@ -24,6 +24,7 @@ TICK, TRACK, AUDIO = 0x0CD2DCC0, 0x0C7E4D38, 0x0C7E4ED7
 W7, W8, JOG = 0x0CD484A2, 0x0CD484A4, 0x0CD4849C              # panel words
 K0, K1, K2 = 0x0CD48508, 0x0CD4850A, 0x0CD4850C
 TEMPO_RANGE, FADER, LOCK_ACTIVE, LOCK_EDIT = 0x0CD48BC5, 0x0CD4853E, 0x0CD4843C, 0x0CD4843D
+PITCH_WIDE, PITCH_SCALE = 0x0CD4853A, 0x0CD4853C
 PITCH_WORD, BPM_LOCK_CMD = 0x0C0D6460, 0x0C0C62F8
 READ_INDEX, READ_PTR = 0x0C7E4D10, 0x0C7E4D24
 RING, SECTOR, BLOCK = 0x0C1D7710, 0x930, 0x150
@@ -35,6 +36,7 @@ TEMPO, BEAT = "tempo", "beat"
 LINK = 0x30000                       # supported, beat control
 GRANTED, BUSY, MASTER = LINK | 0x8000, LINK | 0x4000, LINK | 0xC000
 OFFER_BEAT = 0x80000
+NUDGE = 0x100000                     # local TEMPO_REF_MASTER_NUDGE
 BPM = 130 * 25                       # the other deck; this one's track is 128
 CLAIM, YIELD = 16, 32
 PITCH = 156                          # 128 -> 130 in 1/100 %
@@ -52,6 +54,7 @@ class Deck:
         mem.add(FEEDER, bytes(0x500))
         mem.add(PANEL, bytes(0x3000))
         mem.add(0x0C1CAF00, bytes(0x100))
+        mem.add(0xFFFC1C00, bytes(0x100))                 # USB function registers (EP0 tests)
         mem.add(TICK, bytes(4))
         mem.add(0x0C9BE004, b"\xC3\x02\x10" + bytes(0x15))
         mem.add(tq.SECTOR_TABLE, b"".join(struct.pack(">4I", f, 0, 0, 0) for f in range(40)))
@@ -164,6 +167,16 @@ def deck(payload):
     return d
 
 
+def call_big(deck, name, *args):
+    """Call a routine that polls a USB FIFO (its spin limit needs more than the default interpreter cap)."""
+    cpu = Sh2a(deck.mem)
+    cpu.r[15] = 0x0F003800
+    for i, a in enumerate(args):
+        cpu.r[4 + i] = a & 0xFFFFFFFF
+    cpu.run(payloadbuild.lookup(deck.p.symbols, name), Sh2a.RET, limit=1000000)
+    return cpu.r[0]
+
+
 def text(deck):
     a, out = deck.get("ui_flash_msg"), b""
     while a and (c := deck.mem.read(a + len(out), 1)) != b"\0":
@@ -231,6 +244,51 @@ def nudge(deck):
     jog = deck.mem.u16(JOG) + 64
     deck.mem.write(JOG, struct.pack(">H", jog))
     deck.run(GRANTED | BPM)
+
+
+def test_hello_advertises_nudge_and_keeps_existing_capabilities(payload):
+    d = Deck(payload)
+    assert d.addr("link_capabilities") is not None
+    caps = d.call("link_capabilities")
+    assert caps & 64
+    assert caps & (1 | 2 | 4 | 8 | 16 | 32) == (1 | 2 | 4 | 8 | 16 | 32)
+
+
+def test_28_byte_phase_reply_sets_master_nudge(deck):
+    call_big(deck, "serve_phase", 0x4000, BPM, 28)
+    assert deck.get("tempo_reference") & NUDGE
+    pkt = deck.addr("phase_pkt")
+    assert deck.mem.read(pkt + 24, 4) == bytes(4)
+    call_big(deck, "serve_phase", 0x4000, BPM, 24)
+    assert not deck.get("tempo_reference") & NUDGE
+    call_big(deck, "serve_phase", 0, BPM, 28)
+    assert not deck.get("tempo_reference") & NUDGE
+
+
+def test_stale_reference_clears_master_nudge(deck):
+    deck.mem.put32(TICK, deck.now)
+    deck.put("tempo_reference", LINK | MASTER | BPM | NUDGE)
+    deck.put("phase_peer_at", deck.now - 1000)
+    deck.put("phase_peer", 0)
+    assert not deck.call("usbb_tempo_reference", 0x0F000000) & NUDGE
+
+
+def test_master_nudge_flags_and_follower_drops_to_tempo_sync(payload):
+    master = Deck(payload)
+    master.run(MASTER | BPM, 100)
+    assert master.get("usbb_sync_master") == 1
+    jog = master.mem.u16(JOG) + 64
+    master.mem.write(JOG, struct.pack(">H", jog))
+    master.run(MASTER | BPM, 20)
+    assert master.flags & 64
+    master.run(MASTER | BPM, 300)
+    assert not master.flags & 64
+
+    follower = Deck(payload)
+    follower.run(LINK | BPM, 1000)
+    follow(follower, BEAT)
+    follower.run(LINK | BPM | NUDGE, 20)
+    assert not follower.beat and follower.state == FOLLOWING
 
 
 def follow(deck, mode=BEAT):
@@ -334,7 +392,7 @@ def test_a_track_that_cannot_sync_waits_and_the_next_one_can(deck, why):
     deck.track(2)
     deck.run(GRANTED | BPM, 500)
     grid = deck.mem.read(tq.GRID_CTX + 0x74, 4)
-    far = 160 * 25 if why == "range" else BPM
+    far = 260 * 25 if why == "range" else BPM       # past WIDE (+100 %)
     if why == "grid":
         deck.mem.write(tq.GRID_CTX + 0x74, bytes(4))
         deck.mem.write(tq.BASE_TENTHS, b"\0\0")
@@ -352,6 +410,41 @@ def test_a_track_that_cannot_sync_waits_and_the_next_one_can(deck, why):
     deck.cue()
     deck.run(GRANTED | BPM, 50)
     assert deck.state == FOLLOWING
+
+
+def test_sync_on_picks_smallest_range_to_reach_master(deck):
+    deck.sync()
+    deck.run(GRANTED | (138 * 25), 50)                    # 128 -> 138 BPM: +7.8 %
+    assert deck.state == FOLLOWING
+    assert deck.mem.read(TEMPO_RANGE, 1) == b"\x02"       # +-10 %
+    assert deck.mem.read(PITCH_WIDE, 1) == b"\x00"
+    assert int.from_bytes(deck.mem.read(PITCH_SCALE, 2), "big") == 200
+    assert deck.pitch() == 781
+
+
+def test_range_grows_only_when_master_leaves_it(deck):
+    deck.sync()
+    deck.run(GRANTED | (138 * 25), 50)
+    assert deck.mem.read(TEMPO_RANGE, 1) == b"\x02"
+    deck.run(GRANTED | (146 * 25), 50)                    # +14.1 %: +-16 %
+    assert deck.mem.read(TEMPO_RANGE, 1) == b"\x03"
+    assert int.from_bytes(deck.mem.read(PITCH_SCALE, 2), "big") == 320
+    deck.run(GRANTED | (130 * 25), 50)                    # back inside: stays at 16 %
+    assert deck.mem.read(TEMPO_RANGE, 1) == b"\x03"
+    assert deck.pitch() == PITCH
+    deck.run(GRANTED | (250 * 25), 50)                    # +95 %: WIDE
+    assert deck.state == FOLLOWING
+    assert deck.mem.read(TEMPO_RANGE, 1) == b"\x04"
+    assert deck.mem.read(PITCH_WIDE, 1) == b"\x01"
+    assert int.from_bytes(deck.mem.read(PITCH_SCALE, 2), "big") == 200
+
+
+def test_master_beyond_wide_does_not_sync(deck):
+    follow(deck)
+    deck.run(GRANTED | (260 * 25), 50)                    # +103 %: out of range
+    assert deck.state != FOLLOWING
+    assert deck.state in (ARMED, PICKUP)
+    assert deck.mem.read(TEMPO_RANGE, 1) == b"\x01"
 
 
 def test_sync_comes_back_after_the_link_dropped(deck):
