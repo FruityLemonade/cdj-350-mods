@@ -227,20 +227,34 @@ def test_list_flags_parse_share_metadata(p):
     assert m.u32(_sym(p, "peer_waveform")) == 8
 
 
-def test_metadata_poll_is_idle_when_disabled_or_busy(p):
+def test_metadata_poll_sends_nothing_when_disabled(p):
     m = _mem(p)
     _reset(p, m, 0)
-    m.put32(_sym(p, "req"), 0)                            # IDLE
+    m.put32(_sym(p, "host_ready"), 1)
+    m.put32(_sym(p, "usbb_link_drive"), 1)
     _call(p, m, "poll_shared_media")
     assert m.u32(_sym(p, "req")) == 0
+    assert m.u32(_sym(p, "next_handle")) == 0
+
+
+def test_metadata_poll_waits_for_a_busy_request_slot(p):
+    m = _mem(p)
     _reset(p, m, 1)
-    m.put32(_sym(p, "req"), 1)                            # PENDING (busy); host_ready is 0
-    _call(p, m, "poll_shared_media")                     # xfer() waits for the slot, sees no host
-    assert m.u32(_sym(p, "req")) == 1
+    m.put32(_sym(p, "host_ready"), 1)
+    m.put32(_sym(p, "usbb_link_drive"), 1)
+    m.put32(_sym(p, "req"), 1)                            # PENDING: an audio read has the slot
+    # The first wait ends with the computer gone, so xfer() gives up there.
+    _stub(m, 0x0C0C2AF0, "mov.l 1f,r1\n mov #1,r0\n rts\n mov.l r0,@r1\n .align 2\n1: .long 0x%08X\n"
+          % _sym(p, "lost_host"))                         # delay_ms
+    _call(p, m, "poll_shared_media")
+    assert m.u32(_sym(p, "lost_host")) == 1               # it waited instead of skipping the poll
+    assert m.u32(_sym(p, "req")) == 1                     # and left the read alone
+    assert m.u32(_sym(p, "next_handle")) == 0
 
 
 # ---- browse integration ----
 
+@needs_toolchain
 def test_shared_played_mark_reaches_browse():
     pk = payloadbuild.build(["browse", "usbb_link"], "cdj350")
     m = tb._mem(pk)
@@ -260,6 +274,7 @@ def test_shared_played_mark_reaches_browse():
     assert tb._utf16(m, tb._arg(m, 1, 3)) == "*AAA"
 
 
+@needs_toolchain
 def test_shared_played_revision_changes_track_cache_key():
     pk = payloadbuild.build(["browse", "usbb_link"], "cdj350")
     m = tb._mem(pk)

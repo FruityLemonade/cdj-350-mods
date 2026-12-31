@@ -9,18 +9,22 @@ same export. The check then verifies:
 
 - both decks mount the export and advertise shared metadata (share_metadata=2,
   shared_media enabled=1 in the loaded payload);
-- a play on deck A keeps the metadata poll running (metadata_retry advances
-  while audio reads hold the request slot).
+- deck A keeps exchanging metadata while it plays: after about a minute it has
+  sent its played mark and History entry and the bridge has taken both, with no
+  failed request;
+- both decks then hold the shared played mark;
+- the export has exactly one new History entry, for that one play.
 
-The CDJ-350's History message (DB 0x3001) is not sent during the first seconds
-of playback in this scenario, so the History bridge write, nudge -> Tempo Sync,
-tempo-range fitting, Tag List dedupe and the 60 s played mark are covered by
-tests/test_cdj350_sync.py and tests/test_cdj350_shared_media.py; the CDJ-350
-has no memory-cue edit keys.
+The check can't tell whether poll_shared_media() waits for a busy request slot:
+a deck that skips those polls passes too, it only polls less regularly.
+tests/test_cdj350_shared_media.py covers that, and Tag List dedupe.
+tests/test_cdj350_sync.py covers nudge -> Tempo Sync and the tempo range. The
+CDJ-350 has no memory-cue edit keys.
 
 Requires CDJ_EMULATOR, CDJ850_SH_ELF and a USBdjLink 0.4.1 bridge binary
 (``cargo build`` in a v0.4.1 checkout). Nothing is written outside the work
-directory; no firmware or patched update is left in the repository.
+directory; no firmware or patched update is left in the repository. Needs pyfatfs
+(requirements-dev.txt).
 """
 import argparse
 import json
@@ -56,6 +60,7 @@ DRIVE = "FIVE"
 PDB = "/PIONEER/rekordbox/export.pdb"
 HISTORY_PLAYLISTS, HISTORY_ENTRIES = 11, 12
 STATE_PLAYING = 3
+EXCHANGE_MS = 80000      # the played mark is due after 60 s of playback
 
 
 def free_udp_port():
@@ -233,9 +238,11 @@ def main():
     flash = build_flash(args.stock, work / "flash.bin", args.build)
     stick = work / "stick.img"
     shutil.copyfile(args.stick, stick)
+    before = history(stick)
     payload = payloadbuild.build(patcher.BUILDS[args.build]["mods"], "cdj350")
     sym = {n: payloadbuild.lookup(payload.symbols, n)
-           for n in ("enabled", "share_metadata", "usbb_link_status", "metadata_retry")}
+           for n in ("enabled", "share_metadata", "usbb_link_status", "usbb_link_errors",
+                     "head", "tail", "played_cursor")}
     assert all(v is not None for v in sym.values()), sym
     p1, p2 = free_udp_port(), free_udp_port()
     log_path = work / "bridge.log"
@@ -267,13 +274,22 @@ def main():
             a.ms(4000)
             assert a.state == STATE_PLAYING, (a.rows(), a.state)
             print(f"PASS A loaded and plays: {a.rows()}", flush=True)
-            retry = a.w(sym["metadata_retry"])
-            for _ in range(20):
+            errors, start = a.w(sym["usbb_link_errors"]), a.t
+            while a.t - start < EXCHANGE_MS:
                 a.ms(1000)
-                if a.w(sym["metadata_retry"]) != retry:
+                if a.w(sym["tail"]) >= 2 and all(d.w(sym["played_cursor"]) for d in (a, b)):
                     break
-            assert a.w(sym["metadata_retry"]) != retry, "metadata poll stopped during playback"
-            print("PASS metadata poll still runs while playing", flush=True)
+            assert a.state == STATE_PLAYING, (a.rows(), a.state)
+            sent, taken = a.w(sym["head"]), a.w(sym["tail"])
+            assert sent == taken == 2, f"deck A sent {sent} of 2 edits, the bridge took {taken}"
+            assert a.w(sym["usbb_link_errors"]) == errors, "requests failed during playback"
+            print("PASS the bridge took A's played mark and History entry during playback", flush=True)
+            marks = [d.w(sym["played_cursor"]) for d in (a, b)]
+            assert marks == [1, 1], f"played marks on A and B: {marks}"
+            print("PASS both decks hold the shared played mark", flush=True)
+            added = [entry for entry in history(stick) if entry not in before]
+            assert len(added) == 1, f"new History entries: {added}"
+            print(f"PASS one History entry for one play: {added[0]}", flush=True)
             ok = True
         finally:
             for d in (a, b):

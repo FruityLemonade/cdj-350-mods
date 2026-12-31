@@ -1221,9 +1221,9 @@ static void __attribute__((noinline, used)) poll_shared_media(void)
     u32 cursor;
     u8 *packet;
 
-    /* xfer() already waits for a free request slot; checking req.state here
-     * would skip the poll at every instant during playback (the CDJ-350's
-     * audio reads keep the slot busy). */
+    /* Don't skip a poll because an audio read has the request slot: xfer()
+     * waits for it. Skipping (as the CDJ-850 does) still polls during
+     * playback, only less regularly. */
     if ((s32)(C350_TICK_MS - metadata_retry) < 0)
         return;
     metadata_retry = C350_TICK_MS + 500;
