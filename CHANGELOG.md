@@ -4,6 +4,17 @@ Each release publishes two CDJ-350 firmware builds from the browser patcher:
 - **Standard** — mods tested on a real CDJ-350 (for playing out).
 - **Experimental** — everything in Standard plus newer ports that have only been tested in the emulator (or, where noted, fixed on a real CDJ-850).
 
+## Standard 1.39 / Experimental 1.40 — not released
+
+Nothing new here has run on a real CDJ-350 yet, only in the emulator.
+
+### Standard 1.39 & Experimental 1.40
+- **Played marks after 60 seconds (`browse`)**: the CDJ-350's played marker now appears after 60 seconds of playback instead of 20, matching the CDJ-850. This applies to both builds because `browse` is in Standard.
+
+### Experimental 1.40
+- **USBdjLink shared metadata (`usbb_link`)**: linked decks share played marks, History and Tag List. A deck that mounts the bridge's History no longer creates a second HISTORY playlist, and each play is reported to the bridge. The CDJ-350 has no memory-cue keys and its stock firmware has no cue-edit call sites, so cue edits are not hooked here; the bridge still serves the shared cue files. Needs USBdjLink 0.4.1 and this build on both decks. Emulator tested only.
+- **Nudge and tempo-range sync (`usbb_link`)**: hello advertises capability bit 64 and the deck accepts the 28-byte beat-control packet. A master jog rim nudge drops Beat Sync followers to Tempo Sync. Turning sync on selects the smallest tempo range that reaches the master (6 / 10 / 16 / WIDE) and only grows it while following. The stock TEMPO range leaf's scale word (`0x0CD4853C`) is updated with the range and WIDE flag. Emulator tested only.
+
 ## Standard 1.37 / Experimental 1.38 — not released
 
 Nothing new here has run on a real CDJ-350 yet, only in the emulator. The numbers from 1.28 to 1.36 were used for test builds.

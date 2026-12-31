@@ -76,7 +76,7 @@ FEATURES = (
         "name": "Link support",
         "card": "Play from your computer, and link two decks with Beat Sync",
         "mods": ("usbb_link",),
-        "what": "Play your computer's rekordbox library over one USB cable, and link two decks with Tempo Sync, Beat Sync and a phase meter.",
+        "what": "Play your computer's library over USB, and link decks with Tempo/Beat Sync, shared marks, History, Tag List, nudge and range fit.",
         "note": "Needs USBdjLink 0.4.1; both decks need this build",
         "emulatorOnly": True,
     },
@@ -142,7 +142,7 @@ FEATURES = (
         "name": "Played track marks",
         "card": "Sort by key or BPM, played track marks",
         "mods": ("browse",),
-        "what": "Puts a * in front of tracks you've already played.",
+        "what": "Puts a * in front of tracks after 60 seconds of playback.",
     },
     {
         "group": "Better every day",
@@ -200,16 +200,16 @@ FEATURES = (
 BUILDS = {
     "standard": {
         "title": "Standard build",
-        "version": "1.37",
-        "versionLine": "Ver 1.37",
+        "version": "1.39",
+        "versionLine": "Ver 1.39",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-350.",
         "mods": PROVEN,
     },
     "experimental": {
         "title": "Experimental build",
-        "version": "1.38",
-        "versionLine": "V1.38 (1.14)",
+        "version": "1.40",
+        "versionLine": "V1.40 (1.14)",
         "badge": "Emulator tested only",
         "description": (
             "For trying what's next. Everything in the Standard build plus newer mods "
