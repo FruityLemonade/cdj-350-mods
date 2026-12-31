@@ -308,12 +308,14 @@ const KEYS = {
 // printed as they are.
 function cheatSheetGroups(option) {
   const pages = ["knob", "Change what's under the title", "Title and artist, BPM and key, rating, phase meter."];
+  const zoom = ["knob", "Zoom the waveform", "Turn on past the phase meter: 2.6, 5 or 10 seconds."];
   const loops = ["loopIn > loopOut", "Set a loop on the beat", "On tracks analysed in rekordbox. CUE while paused snaps too."];
-  if (option.id === "standard") return [["Display", [pages]], ["Loops", [loops]]];
+  const resize = ["divideMinus / dividePlus", "Halve or double the loop", "While a loop plays on USB."];
+  if (option.id === "standard") return [["Display", [pages, zoom]], ["Loops", [loops, resize]]];
   return [
     ["Display and tempo", [
       pages,
-      ["knob", "Zoom the waveform", "Turn on past the phase meter: 2.6, 5 or 10 seconds."],
+      zoom,
       ["range", "Wider tempo range", "Steps through ±6%, ±10%, ±16% and WIDE (±100%) on USB."],
     ]],
     ["USBdjLink", [
@@ -325,7 +327,7 @@ function cheatSheetGroups(option) {
     ]],
     ["Loops", [
       loops,
-      ["divideMinus / dividePlus", "Halve or double the loop", "While a loop plays on USB."],
+      resize,
       ["lock + loopIn", "Quantize on or off", "Isn't saved. QUANTIZE has to be ON in UTILITY."],
     ]],
     ["Beat Jump", [

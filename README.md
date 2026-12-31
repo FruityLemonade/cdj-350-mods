@@ -26,36 +26,35 @@ Keep the original update and use the [official CDJ-350 update guide](https://dow
 
 ### Standard build (hardware tested)
 
-All of these have been tested on a real CDJ-350 (note: since 1.22 the Standard build routes `info_order`'s rotary through the shared `c350_info` helper and uses the updated shared FLAC code, 1.24 fixes `SORT` in a reopened list, and 1.26 fixes the wrong song after `SORT`, the first track loaded after switching on with `SORT` on BPM or KEY, and hand-set loops that slipped off the beat; these changes have only run in the emulator and unit tests):
+All of these have been tested on a real CDJ-350 (note: since 1.22 the Standard build routes `info_order`'s rotary through the shared `c350_info` helper and uses the updated shared FLAC code, 1.24 fixes `SORT` in a reopened list, and 1.26 adds the scrolling waveform, loop resize and improved playback mods, tested on a real CDJ-350, plus fixes for the wrong song after `SORT`, the first track loaded after switching on with `SORT` on BPM or KEY, and hand-set loops that slipped off the beat; these fixes have only run in the emulator and unit tests):
 
 - **USB FLAC playback**: stereo 16- or 24-bit FLAC at 44.1 or 48 kHz (the Experimental build adds 88.2 and 96 kHz).
 - **Quantized loops**: snap loop points (and CUE while paused) to the rekordbox grid and wrap on audio blocks to prevent drift (including grids whose tempo changes inside the loop). In `UTILITY`, use `QUANTIZE` to switch the mod on or off and `Q SIZE` to select 1, 1/2 or 1/4 beat. The settings are saved.
+- **Scrolling waveform**: a 65×7 dot-bar waveform scrolls across row 2 under the track title, drawn from rekordbox's detailed waveform when the track has one and from the buffered audio otherwise. A line over the whole height is the playhead. Turn the INFO rotary clockwise past the phase meter to cycle **close** (2.6 s) → **mid** (5.2 s) → **medium** (10.4 s) and back.
+- **Loop resize**: while a USB loop plays, `LOOP DIVIDE -` / `+` halves or doubles the active loop (rekordbox grid aware, `1/16` beat up to `32` beats, or frame halving/doubling off grid) without resetting to Loop-In when the playhead is before the new out. The new length, such as `LOOP 8`, takes the place of the title for 1.5 seconds.
 - **INFO track details**: the INFO rotary shows `Title - Artist`, the actual BPM with two decimals and the Camelot key (such as `128.23 8A`), and `RATING ****` for rekordbox USB tracks.
 - **Played markers and track sort**: tracks played for over 20 seconds get a `*` in the USB browser, and `TRACK` lists by BPM or key (`UTILITY` > `SORT`: DEFAULT / BPM / KEY, saved).
 - **BPM up to 999**: beat grids above 180 BPM keep their real tempo instead of `180.0`, and the `BPM LOCK` master BPM goes up to 999.
+- **Improved playback performance**: USB playback leaves the processor less to do, with the same sound:
+  - **`wav_swap_half`**: halves the USB WAV byte-swap loop to the decoded halfwords only.
+  - **`wav_one_pass`**: decodes WAV in one pass instead of copying and then byte-swapping.
+  - **`cached_decode_buf`**: uses the cached alias of the USB decode buffer (`0x0DFE0000`) instead of uncached SDRAM (`0x2DFE0000`).
+  - **`pcm_zero_copy`**: skips the staging buffer copy at 44.1 kHz.
 
 ### Experimental build (emulator tested only)
 
 Includes everything in **Standard build** plus mods that have not yet been tested on a real CDJ-350:
 
-- **Scrolling waveform**: a 65×7 dot-bar waveform scrolls across row 2 under the track title, drawn from rekordbox's detailed waveform when the track has one and from the buffered audio otherwise. A line over the whole height is the playhead. Turn the INFO rotary clockwise past the phase meter to cycle **close** (2.6 s) → **mid** (5.2 s) → **medium** (10.4 s) and back.
 - **exFAT USB sticks**: mount, browse, rekordbox database, playback, and saving settings on exFAT drives, including sticks with clusters over 64 KB (service-mode firmware updates still require FAT32). Includes the operand-cache freeze fix verified on a real CDJ-850; neither the fix nor >64 KB clusters have been tested on a real CDJ-350 yet.
 - **[USBdjLink](https://github.com/FruityLemonade/USBdjLink) (core)**: hold `USB` + `PC` to mount a computer's rekordbox export over the rear USB-B port with a 2-row FL drive list. `USB` + `PC` again, or holding `USB`, leaves the link. Hold `USB STOP` for 1.5 seconds to eject the drive (Linux bridge only). Needs USBdjLink 0.4.1 or newer.
 - **Tempo and Beat Sync**: with two decks on USBdjLink, `BPM LOCK` + `TEMPO RANGE` turns sync on and off, `BPM LOCK` + `MASTER TEMPO` makes the deck the sync master (its `PC` lamp lights), and the phase meter page shows both decks' beats. `LOCK` is lit in Beat Sync and flashes in Tempo Sync. `BPM LOCK` alone is stock, except while sync is on, when it does nothing. Both decks need this build.
 - **Stacked waveforms**: on the USB link, one click past the phase meter puts the other deck's waveform (top row, peaks down) above this deck's (bottom row, peaks up), over 2.6 s. Without a waveform from the other deck, its beats hang from the top instead. Needs USBdjLink 0.4.1 or newer.
 - **WIDE tempo on USB**: `TEMPO` cycles `±6%` → `±10%` → `±16%` → `WIDE` (`±100%`) on USB tracks using the CD step table and overflow-safe pitch multiplier.
-- **Loop resize**: while a USB loop plays, `LOOP DIVIDE -` / `+` halves or doubles the active loop (rekordbox grid aware, `1/16` beat up to `32` beats, or frame halving/doubling off grid) without resetting to Loop-In when the playhead is before the new out. The new length, such as `LOOP 8`, takes the place of the title for 1.5 seconds.
 - **Beat Jump & Loop Move**: hold `BPM LOCK` + `SEARCH +` / `-` to jump forward/back by `N` beats on the rekordbox grid (or move an active loop), keeping position inside the beat. Hold `BPM LOCK` + `LOOP DIVIDE +` / `-` (or use `UTILITY` > `JUMP SIZE`) to pick `1 / 2 / 4 / 8 / 16 / 32` beats. A plain `BPM LOCK` tap still toggles BPM Lock. A message such as `BJUMP +4` takes the place of the title for 1.5 seconds.
 - **Quick quantize**: `BPM LOCK` + `LOOP IN` turns quantize off and on again. Not saved, and `QUANTIZE` has to be `ON` in `UTILITY`.
 - **No leftover loops**: `RELOOP` no longer starts the previous track's loop after you load a track from the list.
-- **Auto standby**: the deck also goes to standby when a USB track has been paused or cued for the time set in `AUTO STANDBY`.
 - **96 / 88.2 kHz WAV, AIFF and FLAC playback**: halfband decimation by 2 before the stock path to 44.1 kHz, plus browser tag reading for rates from 48 kHz up.
 - **Version display**: `UTILITY` > `Ver` shows `V<custom> (1.14)`.
-- **USB audio decode optimizations**:
-  - **`wav_swap_half`**: halves the USB WAV byte-swap loop to the decoded halfwords only.
-  - **`wav_one_pass`**: decodes WAV in one pass instead of copying and then byte-swapping.
-  - **`cached_decode_buf`**: uses the cached alias of the USB decode buffer (`0x0DFE0000`) instead of uncached SDRAM (`0x2DFE0000`).
-  - **`pcm_zero_copy`**: skips the staging buffer copy at 44.1 kHz.
 
 To reach the new `UTILITY` items, hold `DISPLAY/UTILITY` and turn past `Ver`.
 
