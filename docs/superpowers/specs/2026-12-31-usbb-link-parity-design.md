@@ -27,7 +27,7 @@ indefinitely and tracked separately. Controls stay as decided:
    README/feature text and change notes. This affects the Standard build's `browse` mod too.
 4. Keep all existing CDJ-350 link behaviour: drive selection, eject, two-deck Tempo/Beat Sync,
    quantized play, stacked waveforms (`peer_wave`), and the existing phase meter/display text
-   (plus the key exchange when the base branch includes `track_list`).
+   and the key exchange that PR #25 already carries.
 
 ## Non-goals
 
@@ -49,9 +49,13 @@ indefinitely and tracked separately. Controls stay as decided:
 
 ## Delivered design
 
-Base: `main` (1.26/1.27 released), working branch `claude/usbb-link-parity`.
-The port is taken from `cdj-850-mods` `origin/main`, adapted to the CDJ-350's addresses,
-register names and existing forks.
+Base: the PR #25 feature branch `claude/features-track-list-cue-points` (Standard 1.37 /
+Experimental 1.38, with `track_list`, `cue_points` and the existing link key exchange), not
+`main`. A new branch from #25 holds the parity work; at integration the versions become 1.39
+Standard / 1.40 Experimental unless an earlier release takes those numbers. The port is taken
+from `cdj-850-mods` `origin/main`, adapted to the CDJ-350's addresses, register names and
+existing forks. Preserve the key exchange (`KEY_CAPABILITY` 32, `REQ_KEY`, `serve_key`,
+`master_key` and `track_list`'s use of it).
 
 ### 1. Shared metadata (`mods/usbb_link/cdj350/payload/shared_media.c/h`)
 
@@ -147,8 +151,9 @@ state machine, keys, messages and 24-byte exchange:
 
 - Update CDJ-350 README/CHANGELOG and the `usbb_link` feature text; name USBdjLink 0.4.1+ and
   both decks needing this build for shared metadata/sync features.
-- Raise both builds' numbers to an unused pair (`1.39` Standard / `1.40` Experimental, adjust if
-  PR #25 lands first) if `browse.c` changes in Standard; no real-deck claim.
+- Raise both builds' numbers from PR #25's 1.37/1.38 to an unused pair (`1.39` Standard /
+  `1.40` Experimental, adjust if another release lands first) because `browse.c` changes in
+  Standard and Experimental; no real-deck claim.
 - Never commit firmware, patched updates or flash images.
 
 ## What is left to the builder
