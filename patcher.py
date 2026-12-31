@@ -77,6 +77,7 @@ FEATURES = (
         "card": "Play from your computer, and link two decks with Beat Sync",
         "mods": ("usbb_link",),
         "what": "Play your computer's rekordbox library over one USB cable, and link two decks with Tempo Sync, Beat Sync and a phase meter.",
+        "note": "Needs USBdjLink 0.4.1; both decks need this build",
         "emulatorOnly": True,
     },
     {
@@ -85,6 +86,7 @@ FEATURES = (
         "card": "Both decks' waveforms on one display",
         "mods": ("waveform", "usbb_link"),
         "what": "With two decks linked, see the other deck's waveform upside down above your own. Beats that match stand above each other.",
+        "note": "Needs USBdjLink 0.4.1; both decks need this build",
         "emulatorOnly": True,
     },
     {

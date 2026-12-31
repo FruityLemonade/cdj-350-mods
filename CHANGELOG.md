@@ -4,12 +4,13 @@ Each release publishes two CDJ-350 firmware builds from the browser patcher:
 - **Standard** — mods tested on a real CDJ-350 (for playing out).
 - **Experimental** — everything in Standard plus newer ports that have only been tested in the emulator (or, where noted, fixed on a real CDJ-850).
 
-## Standard 1.26 / Experimental 1.27 — 2026-12-30
+## Standard 1.26 / Experimental 1.27 — 2026-12-31
 
 Bug fixes only. Nothing here has run on a real CDJ-350 yet, only in the emulator. All of them go back to [irvingjrrr-debug's CDJ-350 mods](https://github.com/irvingjrrr-debug/cdjs-350-mod), who found the bugs and fixed them first.
 
 ### Standard 1.26 & Experimental 1.27
 - **Wrong song after `SORT` (`browse`)**: after you changed `SORT`, the deck could play the track that was in that row before. It now plays the one you pick.
+- **First track after switching on (`browse`)**: with `SORT` saved as BPM or KEY, loading the first track now keeps it in the deck's list of known tracks.
 - **Loops set by hand (`quant_loops`)**: with quantize on, a loop set with `LOOP IN` and `LOOP OUT` could be up to 46 ms off the beat from its first pass. It now stays on the beat.
 - **Played marker (`browse`)**: counting the played time takes the processor an eighth of the work.
 
@@ -17,6 +18,7 @@ Bug fixes only. Nothing here has run on a real CDJ-350 yet, only in the emulator
 - **WIDE tempo (`tempo_wide`)**: beyond about 41 % in either direction the deck played at a wrong speed, at -57 % for example 24 % too fast. The speed now follows the fader.
 - **Beat Jump and Loop Move (`beat_jump`)**: jumps in a row no longer add up small errors, and moving a loop no longer pulls it off the beat by about 6 ms.
 - **Loop resize (`loop_resize` + `quant_loops`)**: halving and doubling a loop no longer adds up small errors.
+- **USB link reads (`usbb_link`)**: a failed read is tried up to two more times before the deck gives up on the track, so one lost packet does not stop playback. The USB link features need USBdjLink 0.4.1 or newer, and both decks need this build.
 
 ## Standard 1.24 / Experimental 1.25 — 2026-12-30
 

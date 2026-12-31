@@ -14,6 +14,7 @@ tracks, a key's tracks), with three differences: the order is set in UTILITY (ho
 DISPLAY/UTILITY, turn to `SORT`, push to cycle DEFAULT / BPM / KEY; saved), since the CDJ-350's
 MENU key is DISPLAY; a SORT change also reorders the list you have open; the next track you
 pick loads from the list in the new order; and a `*` appears the next time the list is built, not on the
-open row. See `docs/cdj350.md`, "Browse".
+open row. The first track loaded after switching on with `SORT` on BPM or KEY stays in the list of
+known tracks. See `docs/cdj350.md`, "Browse".
 
     .venv/bin/python mods/patch_update.py --model cdj350 C350MAIN.UPD out.UPD browse
