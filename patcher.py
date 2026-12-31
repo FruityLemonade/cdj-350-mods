@@ -21,22 +21,21 @@ PROVEN = (
     "info_order",
     "browse",
     "bpm999",
+    "waveform",
+    "loop_resize",
+    "wav_swap_half",
+    "wav_one_pass",
+    "cached_decode_buf",
+    "pcm_zero_copy",
 )
 EXPERIMENTAL = (
     "version_display",
-    "wav_swap_half",
-    "cached_decode_buf",
-    "pcm_zero_copy",
     "hires",
     "exfat",
     "usbb_link",
     "tempo_wide",
-    "loop_resize",
     "beat_jump",
-    "waveform",
-    "wav_one_pass",
     "loop_load_reset",
-    "auto_standby",
 )
 
 # What the site shows about each mod, biggest upgrade over stock first, in the
@@ -69,7 +68,6 @@ FEATURES = (
         "card": "Scrolling waveform with zoom",
         "mods": ("waveform",),
         "what": "A waveform under the track title, from rekordbox's analysis when the track has one, at three zoom levels.",
-        "emulatorOnly": True,
     },
     {
         "group": "The big upgrades",
@@ -77,20 +75,22 @@ FEATURES = (
         "card": "Play from your computer, and link two decks with Beat Sync",
         "mods": ("usbb_link",),
         "what": "Play your computer's rekordbox library over one USB cable, and link two decks with Tempo Sync, Beat Sync and a phase meter.",
+        "note": "Needs USBdjLink 0.4.1; both decks need this build",
         "emulatorOnly": True,
     },
     {
         "group": "The big upgrades",
         "name": "Stacked waveforms",
         "card": "Both decks' waveforms on one display",
-        "mods": ("waveform", "usbb_link"),
+        "mods": ("usbb_link",),
         "what": "With two decks linked, see the other deck's waveform upside down above your own. Beats that match stand above each other.",
+        "note": "Needs USBdjLink 0.4.1; both decks need this build",
         "emulatorOnly": True,
     },
     {
         "group": "The big upgrades",
         "name": "Beat Jump",
-        "card": "Beat Jump, and loops you can halve and double",
+        "card": "Beat Jump on the beat grid",
         "mods": ("beat_jump",),
         "what": "Jumps 1 to 32 beats on the rekordbox grid. In a loop, it moves the loop.",
         "emulatorOnly": True,
@@ -105,10 +105,9 @@ FEATURES = (
     {
         "group": "Better every day",
         "name": "Loop resize",
-        "card": "Beat Jump, and loops you can halve and double",
+        "card": "Halve or double a playing loop",
         "mods": ("loop_resize",),
         "what": "Halves or doubles a playing loop, on the beat grid when the track has one.",
-        "emulatorOnly": True,
     },
     {
         "group": "Better every day",
@@ -159,18 +158,10 @@ FEATURES = (
     },
     {
         "group": "Small fixes and extras",
-        "name": "Auto standby",
-        "mods": ("auto_standby",),
-        "what": "The deck also goes to standby when a USB track has been paused for the time set in AUTO STANDBY.",
-        "emulatorOnly": True,
-    },
-    {
-        "group": "Small fixes and extras",
         "name": "Improved playback performance",
         "card": "Improved playback performance",
         "mods": ("wav_swap_half", "wav_one_pass", "cached_decode_buf", "pcm_zero_copy"),
         "what": "USB playback leaves the processor less to do. Same sound.",
-        "emulatorOnly": True,
     },
     {
         "group": "Small fixes and extras",
@@ -189,16 +180,16 @@ FEATURES = (
 BUILDS = {
     "standard": {
         "title": "Standard build",
-        "version": "1.24",
-        "versionLine": "Ver 1.24",
+        "version": "1.26",
+        "versionLine": "Ver 1.26",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-350.",
         "mods": PROVEN,
     },
     "experimental": {
         "title": "Experimental build",
-        "version": "1.25",
-        "versionLine": "V1.25 (1.14)",
+        "version": "1.27",
+        "versionLine": "V1.27 (1.14)",
         "badge": "Emulator tested only",
         "description": (
             "For trying what's next. Everything in the Standard build plus newer mods "

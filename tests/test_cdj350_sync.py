@@ -616,3 +616,52 @@ def test_the_phase_meter_shows_both_decks_in_link_mode_only(deck):
         deck.mem.write(page, bytes([hide != "page"]))
         deck.call("c350_usbb_link_readouts")
         assert not any(deck.mem.read(row1, 0x54 * 2)), hide
+
+
+def test_a_failed_read_asks_three_times_before_giving_up(payload):
+    """A failed read over a live link is retried twice, so one lost packet does not end the track."""
+    mem = Memory()
+    mem.add(payloadbuild.BASE, payload.blob)
+    mem.add(0x0F000000, bytes(0x4000))
+    mem.add(0x0F100000, bytes(0x400))                     # volume and read buffer
+    mem.add(0xFFFC1C00, bytes(0x100))                     # USB registers
+    _stub(mem, 0x0C0BAF62, "rts\n mov #0,r0\n")           # irq_save
+    _stub(mem, 0x0C0BAF6C, "rts\n nop\n")                 # irq_restore
+    req = payloadbuild.lookup(payload.symbols, "req")
+    # delay_ms lets each transfer fail at once: PENDING -> DONE(-1), then IDLE for the next try.
+    _stub(mem, 0x0C0C2AF0, """
+        mov.l   1f,r1
+        mov.l   @r1,r0
+        mov     #1,r2
+        cmp/eq  r2,r0
+        bt      2f
+        mov     #3,r2
+        cmp/eq  r2,r0
+        bf      3f
+        mov     #0,r0
+        rts
+        mov.l   r0,@r1
+2:      mov     #3,r0
+        mov.l   r0,@r1
+        mov     #-1,r0
+        rts
+        mov.l   r0,@(28,r1)
+3:      rts
+        nop
+        .align 2
+1:      .long   %#x
+""" % req)
+
+    def put(name, value):
+        mem.write(payloadbuild.lookup(payload.symbols, name), value.to_bytes(4, "big"))
+
+    def get(name):
+        a = payloadbuild.lookup(payload.symbols, name)
+        return int.from_bytes(mem.read(a, 4), "big")
+
+    put("host_ready", 1)
+    put("usbb_link_drive", 1)
+    vol, buf = 0x0F100000, 0x0F100100
+    assert tq._s32(tq._call(payload, mem, "usbb_link_driver", vol, 1, 0, buf, stack=(1,))) == -8
+    assert get("usbb_link_errors") == 3
+    assert get("usbb_link_posts") == 0

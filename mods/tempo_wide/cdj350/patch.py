@@ -14,6 +14,11 @@ USB_STEP_SPAN = bytes.fromhex('88018915880289118803890d8804890da00e0009')
 # scaling accurate on USB without altering *0x0CD48D0E for display/panel code.
 WIDE_MATH_SPAN = bytes.fromhex('d213eefcea13edfa326d050a45ec60534004c901350c45ad')
 
+# The second pitch-scaling path (0x0C0C6490..0x0C0C64AC) has the same guard, as
+# on the CDJ-850: turning bf 0x0C0C64B0 into bra takes the overflow-safe
+# multiplier on USB. Without it speeds beyond about 40% overflow.
+WIDE_FALLBACK_SPAN = bytes.fromhex('ed13dec96a43e5f44add3ead060a465c60634004')
+
 MODS = {
     'tempowide': DataPatch(
         what='tempo wide: USB TEMPO steps ±16% -> WIDE (CD step table)',
@@ -32,5 +37,14 @@ MODS = {
         before=6,
         reach=6,
         edits=(Edit(bytes.fromhex('88018935'), bytes.fromhex('88010009')),),
+    ),
+    'tempowidemath2': DataPatch(
+        what='tempo wide: overflow-safe WIDE pitch multiplier on USB, second path',
+        target='main',
+        fw_versions=('1.14',),
+        table=WIDE_FALLBACK_SPAN,
+        before=6,
+        reach=6,
+        edits=(Edit(bytes.fromhex('88018b0d'), bytes.fromhex('8801a00d')),),
     ),
 }

@@ -664,6 +664,10 @@ static volatile u32 qb_out_frame;    /* stock out record it was set with */
 static volatile u32 qb_in_blk, qb_a0, qb_num, qb_den, qb_out_blk, qb_acc;
 static volatile u32 qb_last;         /* block position of the last call, or QB_CONT / QB_ENTRY */
 static volatile u32 qb_n;            /* blocks played in this pass */
+static volatile u8 qb_by_hand;       /* LOOP OUT was pressed: the player's own jump to the in is still to come,
+                                      * within this many blocks */
+static volatile u32 qb_feed_next;    /* the read pointer after the last played block if nobody jumps */
+#define QB_HAND_BLOCKS 250u          /* about half a second */
 static u8 qb_expect, qb_expect_ticks;
 static u32 qb_seen_in, qb_seen_out;  /* the loop the tick last looked at */
 
@@ -698,6 +702,7 @@ static __attribute__((noinline)) u32 qb_arm(const ql_blk_t *b, u32 in_frame, u32
     u32 d = 40u * b->den, n = b->num + b->a0 * b->den;
 
     qb_armed = 0;
+    qb_by_hand = 0;
     qb_in_frame = in_frame;
     qb_in_blk = b->in_blk;
     qb_a0 = b->a0;
@@ -826,6 +831,7 @@ int quant_loops_out_hook(int sector, u32 out, int z)
         return -1;
     }
     ql_wrap_tail();
+    qb_feed_next = C350_PCM_READ_PTR;   /* our own jump, not the player's */
     qb_last = qb_in_blk + over;
     if (!qb_skip) {
         u32 k = qb_n;
@@ -853,6 +859,69 @@ int quant_loops_out_hook(int sector, u32 out, int z)
     quant_loops_blk_next = qb_out_blk;
     quant_loops_blk_wraps++;
     return 0;
+}
+
+/* LOOP OUT by hand: the player jumps to the in the moment it handles the key,
+ * up to half a step before or after the out point the loop was snapped to, so
+ * the first pass was off the beat by that much. from: the block the play had
+ * reached, pos: where it is now. The out still ahead: play on from there. The
+ * out passed: start as far past the in as the play was past the out.
+ *
+ * Found and fixed by irvingjrrr-debug (cdjs-350-mod, src/audio/bass-apart). */
+volatile u32 quant_loops_hand_early, quant_loops_hand_late, quant_loops_hand_missed;
+
+static __attribute__((noinline)) void quant_loops_jumped(u32 from, u32 pos)
+{
+    u32 f0 = qb_in_frame * C350_BLOCKS_PER_FRAME, len, over, n, d;
+
+    if (!qb_armed || pos < f0 || pos >= f0 + C350_BLOCKS_PER_FRAME)
+        return;                      /* not the jump to the in */
+    qb_by_hand = 0;
+    if (from <= qb_in_blk)
+        return;
+    if (from < qb_out_blk) {
+        if (quant_loops_ring_jump(from))
+            quant_loops_hand_early++;
+        else
+            quant_loops_hand_missed++;
+        return;
+    }
+    len = qb_out_blk - qb_in_blk;
+    over = (from - qb_out_blk) % len;
+    if (!quant_loops_ring_jump(qb_in_blk + over)) {
+        quant_loops_hand_missed++;
+        return;
+    }
+    quant_loops_hand_late++;
+    qb_last = QB_CONT;               /* not an entry at the in */
+    n = qb_num + qb_acc;             /* the next pass, as after a wrap */
+    d = 40u * qb_den;
+    qb_acc = n % d;
+    qb_out_blk = qb_in_blk + n / d;
+    quant_loops_blk_next = qb_out_blk;
+}
+
+/* Hook at 0x0C06E85A in the feeder ISR 0x0C06E118 (feed_hook.s), once per block
+ * and before the block is taken from the read pointer: sees the player's jump before the first
+ * block from the new place is played. */
+void quant_loops_feed(void)
+{
+    u32 at = C350_PCM_READ_PTR, next = qb_feed_next;
+
+    if (qb_by_hand)
+        qb_by_hand--;
+    if (qb_by_hand && next != 0 && at != next) {
+        u32 off = next - C350_PCM_RING_BASE, s = off / C350_PCM_SECTOR_BYTES;
+
+        quant_loops_jumped(c350_ring_sector_to_frame((int)s) * C350_BLOCKS_PER_FRAME +
+                           (off - s * C350_PCM_SECTOR_BYTES) / C350_PCM_BLOCK_BYTES,
+                           quant_loops_read_pos());
+        at = C350_PCM_READ_PTR;
+    }
+    next = at + C350_PCM_BLOCK_BYTES;
+    if (next >= C350_PCM_RING_BASE + C350_PCM_RING_SLOTS * C350_PCM_SECTOR_BYTES)
+        next = C350_PCM_RING_BASE;
+    qb_feed_next = next;
 }
 
 /* Pool 0x0C06EDB0 (read at 0x0C06EBF6 in the feeder ISR 0x0C06E118, forward
@@ -923,24 +992,78 @@ u32 quant_loops_find_q(u32 in_blk, u32 a0, int i, u32 p0, u32 out)
     return best;
 }
 
+/* For beat_jump: the stock records (frames) of the loop [in, out] moved by
+ * `beats`. They must be the ones that name the loop here, or it would run in
+ * whole frames and drift by up to 13 ms a pass. 0: the loop is not on the grid. */
+int quant_loops_loop_at(u32 in, u32 out, int beats, u32 *new_in, u32 *new_out)
+{
+    ql_blk_t *b = &ql_tmp;
+    u32 p0, q, n = quant_loops_window_n();
+    int i;
+
+    if (!qb_armed || ql_in_spec(in, b, &i, &p0) != 2)
+        return 0;
+    q = quant_loops_find_q(b->in_blk, b->a0, i, p0, out);
+    if (!q || i + beats < 0 || (u32)(i + beats) + 1u >= n)
+        return 0;
+    ql_point_loop(b, i + beats, p0, q);
+    *new_in = b->in_blk / 7u;
+    *new_out = ql_out_frame(b);
+    return 1;
+}
+
 volatile u32 quant_loops_ticks;          /* tick calls */
+
+/* beat_jump moved the loop and the play in it: the play by this many blocks.
+ * The pass under way must end when it would have ended without that. */
+static volatile u32 qb_shift;
+static volatile u8 qb_shifted;
+
+void quant_loops_shift(int by)
+{
+    qb_shift = (u32)by;
+    qb_shifted = 1;
+}
 
 /* The block loop of the stock loop [in, out] frames, armed with an entry; 0
  * when the grid cannot name it. */
 static __attribute__((noinline)) int qb_derive(u32 in, u32 out)
 {
     ql_blk_t *b = &ql_tmp;
-    u32 p0, q;
-    int i;
+    u32 p0, q, n, sr, end, rest;
+    int i, same, shifted = qb_shifted;
 
+    qb_shifted = 0;
     if (out <= in || !ql_in_spec(in, b, &i, &p0))
         return 0;
     q = quant_loops_find_q(b->in_blk, b->a0, i, p0, out);
     if (!q)
         return 0;
     quant_loops_block_len(i, p0, q, &b->num, &b->den);
+    sr = c350_irq_save();
+    /* The same loop, longer or shorter: the pass under way began where it
+     * began, a part of a block after its first block. Keep that part, or
+     * every change of length would put the play up to a block off the beat. */
+    same = qb_armed && qb_in_frame == in && qb_in_blk == b->in_blk && qb_den == b->den;
+    n = (qb_out_blk - qb_in_blk) * 40u * qb_den + qb_acc - qb_num;
+    shifted = shifted && qb_armed && qb_num == b->num && qb_den == b->den;
+    end = qb_out_blk + qb_shift;
+    rest = qb_acc;
     qb_arm(b, in, QB_ENTRY);
+    if (shifted) {
+        qb_out_blk = end;
+        qb_acc = rest;
+        qb_last = QB_CONT;           /* the play is somewhere in the loop, not at its in */
+        quant_loops_blk_next = end;
+    } else if (same && n < 40u * qb_den) {
+        n += qb_num;
+        qb_acc = n % (40u * qb_den);
+        qb_last = QB_CONT;           /* not an entry: don't move the play from the in frame to the in block */
+        qb_out_blk = qb_in_blk + n / (40u * qb_den);
+        quant_loops_blk_next = qb_out_blk;
+    }
     qb_out_frame = out;              /* the loop's own stock out, not ours */
+    c350_irq_restore(sr);
     quant_loops_blk_derived++;
     return 1;
 }
@@ -1174,8 +1297,10 @@ void quant_loops_loop_out(int cmd, int flag, u32 a3, int mode, int sector, int a
                     quant_loops_last_out = pos;
                 }
             }
-            if (ql_op_ok && (out == pos || t >= 0))
+            if (ql_op_ok && (out == pos || t >= 0)) {
                 qb_set(&ql_op);
+                qb_by_hand = QB_HAND_BLOCKS;
+            }
         }
     }
     c350_audio_send_cmd(cmd, flag, a3, mode, sector, a6, a7, src);

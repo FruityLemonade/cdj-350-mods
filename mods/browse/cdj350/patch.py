@@ -18,6 +18,8 @@ browse_sort_results is a pool-word redirect. docs/cdj350.md, "Browse".
 * browse_sort_results: a hook at 0x0C0AFB5A in finish_results 0x0C0AFA30:
   a USB list whose rows are all tracks gets its index reordered by the rows'
   BPM or key ID from one pass over a content cursor.
+* browse_known_tracks: pool 0x0C037700 (list compare of 0x0C03767E, which keeps
+  the tracks known by row number): a list in a new order counts as another list.
 * browse_utility_scroll / _select / _draw: the shared UTILITY list (as
   quant_loops'), item SORT DEFAULT / BPM / KEY, saved in the mod flags.
 """
@@ -48,6 +50,9 @@ MODS = {
     'browse_sort_cache': _redirect(
         'Key the USB menu cache by sort order',
         [0x55D5, 0x7714, 0xD210, 0x420B], 2, 0x0C0B083C, 'browse_track_cache'),
+    'browse_known_tracks': _redirect(
+        'Forget the known tracks of the player\'s list when its order changed',
+        [0xE610, 0xD40F, 0xD219, 0x420B, 0x65C3, 0x2008, 0x8B30], 2, 0x0C0FA384, 'browse_known_tracks'),
     # finish_results (0x0C0AFA30) is called with bsr: hook its success path
     # after the index is built and before the rows are numbered from it.
     # The span is the tick call and the elapsed-time store; r12 holds the

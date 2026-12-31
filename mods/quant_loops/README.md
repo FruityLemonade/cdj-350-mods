@@ -37,6 +37,13 @@ exact grid length and a remainder carried from pass to pass keeps the average ex
 the loop plays (4 beats at 127.96 BPM = 984.68 blocks: passes of 984 and 985). See "Block-precise
 loops" below.
 
+**Set by hand: on the beat from the first pass (CDJ-350).** Stock jumps to the in the moment it handles
+`LOOP OUT`, not when the play reaches the snapped out, so the play was off by that much from then on
+(up to 46 ms measured). `quant_loops_feed` runs in the feeder before each block and puts the play
+back: on towards the out when it is still ahead, else as far past the in as it was past the out. A
+resized loop also keeps the part of a block its pass began with. Emulator only so far. Based on
+irvingjrrr-debug's [in-time](https://github.com/irvingjrrr-debug/cdjs-350-mod).
+
 Every auto loop has the playhead before its out (playhead < out); a case that would not (past
 the end of a grid) stays stock. An in ahead of the playhead (the nearest beat is the next one)
 is reached by playing on, exactly like a LOOP OUT ahead of it: emulator, BEAT 4 at frame 301 on

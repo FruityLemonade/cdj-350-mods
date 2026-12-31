@@ -13,7 +13,7 @@
  */
 #include "c350_ui.h"
 
-#define PLAYED_MS       20001u
+#define PLAYED_MS       20000u      /* counted in steps of PLAYED_STEP */
 #define HISTORY_SIZE    1024u
 #define TITLE_WORDS     128
 #define DB_ID_COL       0u
@@ -21,12 +21,18 @@
 #define DB_KEY_COL      0x14u
 #define DB_USB_DRIVE    3u
 #define DB_USB_TRACKS   0x0301u                 /* drive 3, rekordbox DB kind 1 */
+/* selection byte 2: 1 the list on the display, 3 and 4 the player's own copy
+ * of the list a track was loaded from */
+#define IN_BROWSER(sel) (((sel) >> 16 & 0xFFu) == 1u)
+#define PLAYER_LIST(sel) (((sel) >> 16 & 0xFFu) == 3u || ((sel) >> 16 & 0xFFu) == 4u)
 #define CACHE_TITLE_OFF 0x14u                   /* UTF-16 title after a cache entry's track id */
 #define DB_REQUEST_SPARE_ARG 7u                 /* menu cache key word, zero in USB browse requests */
 #define DB_ITEM_TRACK   0x04u
 
 /* finish_results' results object and its 0x14-byte rows (as the CDJ-850's) */
 #define RESULTS_COUNT(r)     C350_U16((r) + 2)
+#define RESULTS_REQUEST(r)   C350_U16((r) + 0xA)
+#define RESULTS_ARG(r, n)    C350_U32((r) + 0xC + 4 * (n))     /* argument words 1..7 */
 #define RESULTS_SELECTION(r) C350_U32((r) + 0xC)
 #define RESULTS_INDEX(r)     C350_U32((r) + 0x2C)  /* u16 row numbers in display order */
 #define RESULTS_ROWS(r)      C350_U32((r) + 0x44)
@@ -48,6 +54,7 @@
 #define STOCK_UNMOUNT       C350_FN(0x0C04CA9C, int, (u32, u32))
 #define STOCK_MENU_CACHE    C350_FN(0x0C0B083C, int, (u32, u32, u32, volatile u32 *))
 #define STOCK_TRACK_QUERY   C350_FN(0x0C073C68, u32, (u32, u32, u32, u32, u32, u32))
+#define STOCK_MEMCMP        C350_FN(0x0C0FA384, int, (const void *, const void *, u32))
 #define STOCK_BROWSE_REDRAW C350_FN(0x0C036902, void, (void))  /* display side: cmd 3 / 0, current level */
 #define BROWSE_UI_STATE     C350_U32(0x0C9998F0)                /* 4 idle, 2 waiting for a reply */
 #define STOCK_CURSOR_NEXT   C350_FN(0x0C107712, u32, (u32, u32 *))
@@ -69,7 +76,6 @@ static volatile struct played_track played[HISTORY_SIZE];
 static volatile u32 mount_generation;
 static volatile u8 export_mounted;
 static volatile u32 history_generation;
-static u32 previous_id;
 
 volatile u32 browse_marked;             /* evidence: titles prefixed */
 volatile u32 browse_sorted;             /* evidence: sorted USB track lists */
@@ -123,9 +129,13 @@ static u32 loaded_id(void)
 }
 
 /* Pool 0x0C0AE44C (read at 0x0C0AE422 in the 1 ms tick): keys_tick_1ms,
- * then one millisecond for the loaded track while it plays or loops. */
+ * then the time of the loaded track while it plays or loops. Every 8th tick
+ * counts 8 ms: looking the track up is slow, and this is an interrupt. */
+#define PLAYED_STEP     8u
+
 void browse_tick(void)
 {
+    static u8 ticks;
     volatile struct played_track *slot;
     u32 generation = mount_generation;
     u32 state, id, i;
@@ -136,27 +146,23 @@ void browse_tick(void)
             played[i].id = 0;
             played[i].elapsed = 0;
         }
-        previous_id = 0;
         history_generation = generation;
     }
-    if (!browse_on || !export_mounted || C350_SOURCE_INDEX != 2 || C350_IS_USB_MODE != 1) {
-        previous_id = 0;
+    if (++ticks % PLAYED_STEP)
         return;
-    }
+    if (!browse_on || !export_mounted || C350_SOURCE_INDEX != 2 || C350_IS_USB_MODE != 1)
+        return;
     state = C350_PLAYER_STATE;
-    if (state != C350_STATE_PLAYING && state != C350_STATE_LOOPING) {
-        previous_id = 0;
+    if (state != C350_STATE_PLAYING && state != C350_STATE_LOOPING)
         return;
-    }
     id = loaded_id();
-    if (id && id == previous_id) {
+    if (id) {
         slot = history_slot(id);
         if (slot && slot->elapsed < PLAYED_MS) {
             slot->id = id;
-            slot->elapsed++;
+            slot->elapsed += PLAYED_STEP;
         }
     }
-    previous_id = id;
 }
 
 int browse_played(u32 id)
@@ -226,6 +232,72 @@ static int usb_request(u32 selection)
     return browse_on && export_mounted && (selection & 0xFFFFu) == DB_USB_TRACKS;
 }
 
+/* The player's own copy of a list, one per player number, has a cache compare
+ * of its own (0x0C0B10C8) that stops at argument word 5, so it does not see
+ * the order in word 7. After a SORT change the picked row was looked up in the
+ * old order: the display showed the picked title and the deck played the track
+ * that stood on that row before. A copy made in another order is marked empty
+ * (request 0), so stock makes it anew. If the open list is the one asked for,
+ * the request gets the word 7 that list is stored under: stock then copies it
+ * in the order on the display (0x0C0AFE28) without asking the database.
+ *
+ * Found and fixed by irvingjrrr-debug (cdjs-350-mod, src/library/right-song). */
+#define PLAYER_COPY(cache, player)  C350_U32((cache) + 4180u + 4u * (player))
+
+static volatile u32 copies_renewed;     /* +1 per copy made in a new order */
+
+static int is_open_list(u32 request, const volatile u32 *arguments)
+{
+    u32 r = open_results;
+    u32 i;
+
+    if (!r || C350_U32(r + RESULTS_MAGIC_OFF) != RESULTS_MAGIC ||
+        RESULTS_ROWS(r) != open_rows || RESULTS_REQUEST(r) != (request & 0xFFFFu))
+        return 0;
+    for (i = 1; i < DB_REQUEST_SPARE_ARG; i++)
+        if (RESULTS_ARG(r, i) != arguments[i])
+            return 0;
+    return 1;
+}
+
+static void renew_copy(u32 cache, u32 selection, u32 request, volatile u32 *arguments)
+{
+    static u32 copy_order[5];
+    u32 player = selection >> 24;
+    u32 order = arguments[DB_REQUEST_SPARE_ARG];
+    u32 copy;
+
+    if (player >= 5u)
+        return;
+    if (is_open_list(request, arguments))
+        arguments[DB_REQUEST_SPARE_ARG] = RESULTS_ARG(open_results, DB_REQUEST_SPARE_ARG);
+    if (copy_order[player] == order)
+        return;
+    copy_order[player] = order;
+    if (C350_BROWSE_KNOWN_TRACKS)       /* no known tracks yet: nothing to forget before the first load */
+        copies_renewed++;
+    copy = PLAYER_COPY(cache, player);
+    if (copy && !(copy & 3u))
+        RESULTS_REQUEST(copy) = 0;
+}
+
+/* Pool 0x0C037700 (read at 0x0C037698): the browser keeps the tracks it knows
+ * of the player's list by row number and drops them when the list differs (16
+ * bytes: selection, request, arguments). The order is not among them, so the
+ * loaded track was found on its old row and its neighbours never came. Report
+ * a difference once after a copy was made in a new order. */
+int browse_known_tracks(const void *known, const void *list, u32 size)
+{
+    static u32 seen;
+    u32 now = copies_renewed;
+
+    if (now != seen) {
+        seen = now;
+        return 1;
+    }
+    return STOCK_MEMCMP(known, list, size);
+}
+
 /* Pool 0x0C04F478 (read at 0x0C04F434): every database request passes the
  * menu cache, which compares the request, the selection's media byte and
  * argument words 1..7 (0x0C0AF370). Word 7 is zero in every USB browse
@@ -239,6 +311,8 @@ int browse_track_cache(u32 cache, u32 selection, u32 request, volatile u32 *argu
     if (usb_request(selection)) {
         request_sort = (u8)selected_sort();
         arguments[DB_REQUEST_SPARE_ARG] = request_sort | sort_generation << 8;
+        if (PLAYER_LIST(selection))
+            renew_copy(cache, selection, request, arguments);
     }
     return STOCK_MENU_CACHE(cache, selection, request, arguments);
 }
@@ -405,6 +479,39 @@ static int remember_open(u32 results)
     return 1;
 }
 
+/* A track list that is not on the display: the player builds its own copy of
+ * the list a track was loaded from, for TRACK SEARCH. It gets the same order,
+ * and the list on the display stays the open one. */
+static void sort_other(u32 results)
+{
+    volatile u16 *index = (volatile u16 *)RESULTS_INDEX(results);
+    u32 rows = RESULTS_ROWS(results);
+    u32 count = RESULTS_COUNT(results);
+    struct id_row *ids;
+    u32 *bpm, *key;
+    u32 i;
+
+    if (request_sort == SORT_DEFAULT || count < 2)
+        return;
+    ids = STOCK_MALLOC(count * sizeof *ids);
+    bpm = STOCK_MALLOC(count * sizeof *bpm);
+    key = STOCK_MALLOC(count * sizeof *key);
+    if (ids && bpm && key) {
+        for (i = 0; i < count; i++) {
+            ids[i].id = ROW_ID(rows + i * ROW_SIZE);
+            ids[i].row = i;
+        }
+        sort_id_rows(ids, count);
+        if (content_values(RESULTS_SELECTION(results), ids, count, bpm, key)) {
+            order_index(index, count, request_sort == SORT_BPM ? bpm : key, ids);
+            browse_sorted++;
+        }
+    }
+    STOCK_FREE(key);
+    STOCK_FREE(bpm);
+    STOCK_FREE(ids);
+}
+
 /* Hook on finish_results (0x0C0AFA30, called with bsr) at 0x0C0AFB5A, the
  * success path after the index (+0x2C) is built in the list's own order and
  * before the rows are numbered from it. results_hook.s passes the results
@@ -414,8 +521,13 @@ void browse_sort_results(u32 *regs, u32 *sp, u32 results)
 {
     (void)regs;
     (void)sp;
-    if (!results || !usb_request(RESULTS_SELECTION(results)) || !track_list(results) ||
-        !remember_open(results))
+    if (!results || !usb_request(RESULTS_SELECTION(results)) || !track_list(results))
+        return;
+    if (!IN_BROWSER(RESULTS_SELECTION(results))) {
+        sort_other(results);
+        return;
+    }
+    if (!remember_open(results))
         return;
     if (request_sort != SORT_DEFAULT && open_count > 1) {
         order_index((volatile u16 *)open_index, open_count,

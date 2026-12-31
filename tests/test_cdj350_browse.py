@@ -42,8 +42,10 @@ HOOK_SPAN = (0x0C0AFB5A, 0x0C0AFB66)                     # browse_sort_results, 
 SETTINGS = 0x0C9BE004
 LOG = 0x0DDFE000
 REC, CACHE, ARGS = 0x0F100000, 0x0F101000, 0x0F102000
+DB_CACHE, COPY = 0x0CD2E10C, 0x0F210000                  # the menu caches, the player's copy of its list
 RESULTS, ROWS, INDEX, DBROWS, HEAP = 0x0F103000, 0x0F103100, 0x0F103300, 0x0F103400, 0x0F104000
 NEXT_PTR = 0x0F103F00
+KNOWN_TRACKS = 0x0C998ED8                                # stock list of known tracks by row; 0 none
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
 needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj350/c350_main_unpacked.bin is not present (needs CDJ_EMULATOR)")
@@ -170,6 +172,10 @@ def _mem(p):
     _stub(m, 0x0C084DE4, _log(9, 1))                      # settings_save
     _stub(m, 0x0C06777A, _log(10))                        # display_request
     m.add(0x0C1CAF00, bytes(0x20))                        # UTILITY timeout, level, cursor
+    m.add(KNOWN_TRACKS, bytes(4))                         # the known tracks: none yet
+    m.add(DB_CACHE & ~0xF, bytes(0x1100))
+    m.add(COPY, bytes(0x40))
+    m.put32(DB_CACHE + 4180, COPY)
     return m
 
 
@@ -296,7 +302,7 @@ def _order(m, n):
 def _request(p, m, sort, selection=0x00010301, request=0x1105):
     m.write(SETTINGS + 0x17, bytes([0x50 | sort << 2]))
     m.write(ARGS, bytes(32))
-    _call(p, m, "browse_track_cache", 0x10, selection, request, ARGS)
+    _call(p, m, "browse_track_cache", DB_CACHE, selection, request, ARGS)
     return m.u32(ARGS + 28)
 
 
@@ -385,6 +391,64 @@ def test_sort_change_reorders_the_open_list(p):
     for _ in range(2):
         _call(p, m, "c350_ui_utility_select", 3, 5)            # back to DEFAULT
     assert _request(p, m, 1, request=0x1004) == 1 | 6 << 8  # lists cached before never match
+
+
+def test_the_players_copy_after_a_new_order(p):
+    """It is made anew, from the open list, and the tracks known by row number are dropped once."""
+    m = _mem(p)
+    m.put32(KNOWN_TRACKS, 0x12345678)                     # the deck knows a loaded track
+    _stub(m, 0x0C0FA384, "rts\n mov #0,r0\n")             # memcmp: the same list
+    _call(p, m, "browse_mount_export", 3)
+    _request(p, m, 0, request=0x1004)
+    _results(m, TRACKS)
+    m.write(RESULTS + 0xA, b"\x10\x04")
+    m.put32(RESULTS + 0x28, 0xABCD)                        # the word the open list is stored under
+    _hook(p, m, RESULTS)
+    for change, new in ((False, False), (True, True), (False, False)):
+        if change:
+            _call(p, m, "c350_ui_utility_select", 3, 5)
+        m.write(COPY + 0xA, b"\x10\x04")
+        sort = m.read(SETTINGS + 0x17, 1)[0] >> 2 & 3
+        assert _request(p, m, sort, selection=0x00030301, request=0x1004) == 0xABCD
+        assert (bytes(m.read(COPY + 0xA, 2)) == b"\0\0") == new
+        assert _call(p, m, "browse_known_tracks", ARGS, ARGS, 16) == int(new)
+    assert _call(p, m, "browse_known_tracks", ARGS, ARGS, 16) == 0
+    assert _request(p, m, sort, selection=0x00030301, request=0x1002) != 0xABCD   # another list
+
+
+def test_nothing_known_after_power_on_reports_no_new_order(p):
+    """With no known tracks yet, a new order renews the copy but reports nothing."""
+    m = _mem(p)
+    _stub(m, 0x0C0FA384, "rts\n mov #0,r0\n")             # memcmp: the same list
+    _call(p, m, "browse_mount_export", 3)
+    _request(p, m, 0, request=0x1004)
+    _results(m, TRACKS)
+    m.write(RESULTS + 0xA, b"\x10\x04")
+    m.put32(RESULTS + 0x28, 0xABCD)
+    _hook(p, m, RESULTS)
+    assert _request(p, m, 0, selection=0x00030301, request=0x1004) == 0xABCD
+    assert _call(p, m, "browse_known_tracks", ARGS, ARGS, 16) == 0
+    _call(p, m, "c350_ui_utility_select", 3, 5)          # SORT -> BPM
+    m.write(COPY + 0xA, b"\x10\x04")
+    assert _request(p, m, 1, selection=0x00030301, request=0x1004) == 0xABCD
+    assert bytes(m.read(COPY + 0xA, 2)) == b"\0\0"        # still made anew
+    assert _call(p, m, "browse_known_tracks", ARGS, ARGS, 16) == 0
+    assert _call(p, m, "browse_known_tracks", ARGS, ARGS, 16) == 0
+
+
+def test_a_copy_does_not_become_the_open_list(p):
+    """The player's copy is sorted too, but SORT keeps reordering the list on the display."""
+    m = _mem(p)
+    _call(p, m, "browse_mount_export", 3)
+    _request(p, m, 1)
+    _results(m, TRACKS)
+    _hook(p, m, RESULTS)
+    kept = m.u32(_sym(p, "open_results"))
+    _results(m, TRACKS, selection=0x00030301)
+    _hook(p, m, RESULTS)
+    assert _order(m, 4) == [1, 3, 0, 2]
+    assert m.u32(_sym(p, "open_results")) == kept == RESULTS
+    assert _calls(m, 5) == 2 and _calls(m, 6) == 2
 
 
 def test_sort_change_leaves_replaced_results_alone(p):

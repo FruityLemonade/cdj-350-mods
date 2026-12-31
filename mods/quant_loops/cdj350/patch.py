@@ -4,7 +4,7 @@
 Only while a beat grid of the loaded USB track is in RAM (the grid gave the
 deck's tempo); otherwise every routine passes the stock values through. Code is
 C in payload/quant_loops.c (shared SDRAM payload, mods/payloadbuild.py); the
-patches are pool-word redirects, no cave bytes.
+patches are pool-word redirects, and one hook (quant_loops_feed).
 
 * quant_loops: pool 0x0C0CE8B4 (0x0C006A92, next_sector) in auto_beat_loop_set's
   USB new-loop path (0x0C0CDE6E), read at 0x0C0CE696 (before the out
@@ -30,6 +30,10 @@ patches are pool-word redirects, no cave bytes.
   (0x0C06E72C, read at 0x0C06E654, the path that can play in reverse) stays
   stock. MAIN installs the vector at run time, so the boot-critical walk does
   not reach the ISR.
+* quant_loops_feed: a hook at 0x0C06E85A in the feeder ISR 0x0C06E118 (forward play,
+  once per 84-sample block, before it is taken from the ring): after LOOP OUT the player's jump to the in is corrected
+  before the first block from there is played, so the first pass of a loop set
+  by hand is on the beat as well.
 * quant_loops_utility_scroll / _select / _draw: pools 0x0C0C902C
   (utility_scroll 0x0C0D641A, read at 0x0C0C8EFE), 0x0C0C9670
   (utility_set_level 0x0C0D6374, read at 0x0C0C955A) and 0x0C0666A4
@@ -38,7 +42,7 @@ patches are pool-word redirects, no cave bytes.
   Q SIZE (1, 1/2, 1/4 beat) after Ver, saved in the settings record (+0x17,
   c350_ui.h); quantize defaults on, 1 beat.
 """
-from sigpatch import Anchor, PoolRedirect
+from sigpatch import Anchor, Mod, PoolRedirect
 
 NEXT_SECTOR = 0x0C006A92
 AUDIO_SEND_CMD = 0x0C0C7850
@@ -112,6 +116,14 @@ MODS = {
         'quant loops: block-precise loop wraps on the grid (feeder loop-out test)',
         [0x6471, 0xE600, 0xDD6E, 0x4D0B, 0x55F4, 0x6E0C], 2,
         STOCK_OUT_REACHED, 'quant_loops_out_isr'),
+    # 0x0C06E85A (feeder ISR, forward play): mov.l @(0x0C06E8E0),r12; movu.b @(7,r12),r6; mov r6,r0;
+    # cmp/eq #4,r0; bf; ... The branch reads T, which quant_loops_feed_hook sets again (feed_hook.s).
+    'quant_loops_feed': Mod(
+        what='quant loops: the first pass of a loop set by hand on the beat (feeder, before the block)',
+        target='main', fw_versions=('1.14',), args=[], literal=False,
+        hook=True, routine='payload:quant_loops_feed_hook',
+        sig=[0xDC21, 0x36C1, 0x8007, 0x6063, 0x8804, 0x8B03, 0xD4BF, 0x6240, 0x2228, 0x893E],
+        start=0, end=5),
     # 0x0C0C8EF6: mov.b @(0x18,r15),r4; mov.b @(0x1c,r15),r5; mov.l @(0x0C0C902C),r3; jsr/n @r3 (level 2 rotary)
     'quant_loops_utility_scroll': _redirect(
         'quant loops: UTILITY list continues after Ver (shared c350_ui items)',
