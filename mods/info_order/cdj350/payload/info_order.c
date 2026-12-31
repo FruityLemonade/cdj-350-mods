@@ -50,6 +50,14 @@ io_meta *info_order_meta(u32 id)
     return 0;
 }
 
+/* The key text of a track the DB server read lately, 0 if unknown (browse). */
+const u8 *info_order_track_key(u32 id)
+{
+    io_meta *m = info_order_meta(id);
+
+    return m && m->key[0] ? m->key : 0;
+}
+
 /* UTF-16 (big endian, as the DB keeps it) to ASCII; stops at NUL or a
  * character outside 0x20..0x7E. */
 void info_order_key_ascii(const volatile u16 *t, u8 *out)
